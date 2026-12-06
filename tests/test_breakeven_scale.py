@@ -1,4 +1,4 @@
-"""스윙 매도는 4시간봉 신호. 수익률 본전·트레일은 더 이상 매도 사유가 아니다."""
+"""확인형 스윙 청산: 손절·본전스탑·트레일은 연속 충족 시 매도한다."""
 
 from __future__ import annotations
 
@@ -46,22 +46,47 @@ def _state(*, qty: int, peak: float, be_scaled: bool = False) -> SimpleNamespace
     )
 
 
-def test_breakeven_and_trailing_do_not_sell_without_4h(
+def test_breakeven_scales_half_for_multi_share(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """고점 +4.35% → +0.40%: 64주 중 32주 본전스탑."""
+    strat = _strategy(monkeypatch)
+    reason, qty, stage = strat._evaluate_sell(
+        _holding(qty=64, profit=0.40),
+        _state(qty=64, peak=4.35),
+    )
+    assert reason is not None
+    assert reason.startswith("본전스탑 50% 매도")
+    assert qty == 32
+    assert stage is None
+
+
+def test_breakeven_sells_all_for_single_share(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     strat = _strategy(monkeypatch)
-    cases = (
-        (_holding(qty=64, profit=0.40), _state(qty=64, peak=4.35)),
-        (_holding(qty=1, profit=0.40), _state(qty=1, peak=4.35)),
-        (_holding(qty=32, profit=-0.13), _state(qty=64, peak=4.35, be_scaled=True)),
-        (_holding(qty=2, profit=3.32), _state(qty=2, peak=5.15)),
-        (_holding(qty=50, profit=-0.10), _state(qty=100, peak=3.30, be_scaled=True)),
+    reason, qty, stage = strat._evaluate_sell(
+        _holding(qty=1, profit=0.40),
+        _state(qty=1, peak=4.35),
     )
-    for holding, state in cases:
-        reason, qty, stage = strat._evaluate_sell(holding, state)
-        assert reason is None
-        assert qty == 0
-        assert stage is None
+    assert reason is not None
+    assert reason.startswith("본전스탑 (고점")
+    assert qty == 1
+    assert stage is None
+
+
+def test_protect_trailing_exits_on_drawdown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """고점 +5.15% → +3.32%: 바닥(3.65%) 이탈로 전량."""
+    strat = _strategy(monkeypatch)
+    reason, qty, _stage = strat._evaluate_sell(
+        _holding(qty=2, profit=3.32),
+        _state(qty=2, peak=5.15),
+    )
+    assert reason is not None
+    assert reason.startswith("수익보호 트레일링")
+    assert qty == 2
 
 
 def test_4h_signal_sells_full_qty(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -94,17 +119,19 @@ def test_breakeven_stop_skips_when_profit_below_round_trip_cost(
     assert qty == 0
 
 
-def test_breakeven_remainder_does_not_use_percent_trail(
+def test_breakeven_remainder_uses_percent_trail(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """잔량 바닥 max(0, 4.35-3.0)=1.35%. -0.13%면 전량."""
     strat = _strategy(monkeypatch)
     reason, qty, stage = strat._evaluate_sell(
         _holding(qty=32, profit=-0.13),
         _state(qty=64, peak=4.35, be_scaled=True),
     )
 
-    assert reason is None
-    assert qty == 0
+    assert reason is not None
+    assert "잔량 트레일링" in reason
+    assert qty == 32
     assert stage is None
 
 
@@ -122,12 +149,13 @@ def test_breakeven_remainder_holds_when_above_trail_floor(
     assert qty == 0
 
 
-def test_protect_trailing_does_not_exit_without_4h(
+def test_protect_trailing_holds_above_floor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """고점 5.15% 바닥 3.65%. 현재 4.10%면 유지."""
     strat = _strategy(monkeypatch)
     reason, qty, _stage = strat._evaluate_sell(
-        _holding(qty=2, profit=3.32),
+        _holding(qty=2, profit=4.10),
         _state(qty=2, peak=5.15),
     )
 
@@ -163,17 +191,19 @@ def test_be_remainder_holds_samsung_style_shallow_dip(
     assert qty == 0
 
 
-def test_shallow_dip_does_not_exit_on_percent_floor(
+def test_remainder_below_floor_exits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """잔량 바닥 max(0, 3.30-3.0)=0.30%. -0.10%면 전량."""
     strat = _strategy(monkeypatch)
     reason, qty, _stage = strat._evaluate_sell(
         _holding(qty=50, profit=-0.10),
         _state(qty=100, peak=3.30, be_scaled=True),
     )
 
-    assert reason is None
-    assert qty == 0
+    assert reason is not None
+    assert "잔량 트레일링" in reason
+    assert qty == 50
 
 
 def test_exit_confirm_blocks_first_touch(tmp_path) -> None:
@@ -214,7 +244,8 @@ def test_exit_confirm_resets_after_recovery(tmp_path) -> None:
     assert strat._confirm_exit_signal("005930", reason) is None
 
 
-def test_stop_loss_skips_exit_confirm(tmp_path) -> None:
+def test_stop_loss_needs_exit_confirm(tmp_path) -> None:
+    """확인형 손절: 첫 터치는 대기, 연속 충족 시 매도."""
     from trading.position_tracker import PositionTracker
 
     strat = AutoTradingStrategy.__new__(AutoTradingStrategy)
@@ -222,6 +253,7 @@ def test_stop_loss_skips_exit_confirm(tmp_path) -> None:
     strat.positions.register("005930", "삼성전자", 265248, entry_qty=100)
 
     reason = "손절 (-4.20% <= -4.0%)"
+    assert strat._confirm_exit_signal("005930", reason) is None
     assert strat._confirm_exit_signal("005930", reason) == reason
 
 

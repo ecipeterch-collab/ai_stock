@@ -74,13 +74,20 @@ def test_mega_holds_through_minus_two_point_six(
     assert qty == 0
 
 
-def test_other_percent_rules_do_not_sell(
+def test_other_stop_fires_but_eod_and_overnight_hold_small(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """스윙 매도는 수익률·장마감·오버나잇이 아니라 4시간봉으로 결정한다."""
+    """그 외 종목: -2.5% 손절은 평가되지만 장마감·오버나잇 소폭은 유지."""
     strat = _strategy(monkeypatch)
+    reason, qty, _ = strat._evaluate_sell(
+        _holding(code="002990", name="금호건설", qty=10, profit=-2.6),
+        _state(qty=10, peak=0.0),
+    )
+    assert reason is not None
+    assert reason.startswith("손절")
+    assert qty == 10
+
     for profit, peak, overnight, eod in (
-        (-2.6, 0.0, False, False),
         (1.8, 3.0, False, False),
         (0.8, 1.2, False, True),
         (0.4, 0.8, True, False),

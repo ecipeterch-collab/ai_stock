@@ -111,6 +111,7 @@ position_addon_max_per_day = 2
 position_addon_max_qty_multiplier = 3.0
 
 strategy_stop_loss_pct = 4.0  # 시총 대형 손절 (%)
+strategy_swing_stop_confirm_cycles = 2  # 손절 확인: 연속 N회 충족 시 매도 (장중 눌림 오손절 방지)
 # 고정 시총 대형 유니버스 — 이 종목만 오버나잇·넓은 손절·본전스탑
 mega_cap_codes = (
     "005930",  # 삼성전자
@@ -217,6 +218,7 @@ strategy_eod_sell_time = "15:20"
 strategy_eod_sell_enabled = True
 strategy_swing_eod_sell_all = False
 strategy_swing_eod_sell_if_below_pct = 0.0
+strategy_eod_profit_min_pct = 1.0  # 장마감 익절 확보 기준(%). 대형 외 이 이상만 매도, 손실은 다음날로
 strategy_position_sync_grace_minutes = 15
 strategy_portfolio_heat_limit = 2
 strategy_portfolio_heat_pct = -1.0

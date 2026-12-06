@@ -69,16 +69,22 @@ def _strategy(tmp_path, monkeypatch: pytest.MonkeyPatch) -> AutoTradingStrategy:
     return s
 
 
-def test_percent_loss_without_4h_signal_does_not_sell(tmp_path, monkeypatch) -> None:
+def test_percent_loss_sells_on_second_confirm(tmp_path, monkeypatch) -> None:
+    """확인형 손절: 1회차 대기, 연속 충족 2회차에 자동 매도."""
     strat = _strategy(tmp_path, monkeypatch)
-    result = AutoRunResult()
-    sold = strat._run_sell_phase(
-        result,
-        holdings=[_holding(code="001820", name="삼화콘덴서", qty=10, profit=-2.57)],
-    )
-    assert sold == 0
+    strat.positions.note_exit_signal.side_effect = [1, 2]
+    holding = _holding(code="001820", name="삼화콘덴서", qty=10, profit=-2.57)
+
+    first = AutoRunResult()
+    sold_first = strat._run_sell_phase(first, holdings=[holding])
+    assert sold_first == 0
     strat._execute_sell.assert_not_called()
-    assert not any("【매도 제안】" in e for e in result.events)
+
+    second = AutoRunResult()
+    sold_second = strat._run_sell_phase(second, holdings=[holding])
+    assert sold_second == 1
+    strat._execute_sell.assert_called_once()
+    assert not any("【매도 제안】" in e for e in second.events)
 
 
 def test_4h_signal_auto_sells_unless_user_asked(tmp_path, monkeypatch) -> None:

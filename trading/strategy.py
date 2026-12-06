@@ -125,6 +125,42 @@ try:
 except ImportError:
     advise_sell_ignore_cooldown_min = 20
 try:
+    from config.config import strategy_stop_loss_pct as strategy_stop_loss_pct
+except ImportError:
+    strategy_stop_loss_pct = 4.0
+try:
+    from config.config import strategy_other_stop_loss_pct as strategy_other_stop_loss_pct
+except ImportError:
+    strategy_other_stop_loss_pct = 2.5
+try:
+    from config.config import strategy_swing_stop_confirm_cycles as strategy_swing_stop_confirm_cycles
+except ImportError:
+    strategy_swing_stop_confirm_cycles = 2
+try:
+    from config.config import strategy_swing_breakeven_activate_pct as strategy_swing_breakeven_activate_pct
+except ImportError:
+    strategy_swing_breakeven_activate_pct = 3.0
+try:
+    from config.config import strategy_swing_breakeven_floor_pct as strategy_swing_breakeven_floor_pct
+except ImportError:
+    strategy_swing_breakeven_floor_pct = 0.5
+try:
+    from config.config import strategy_swing_protect_trailing_activate_pct as strategy_swing_protect_trailing_activate_pct
+except ImportError:
+    strategy_swing_protect_trailing_activate_pct = 5.0
+try:
+    from config.config import strategy_swing_protect_trailing_drawdown_pct as strategy_swing_protect_trailing_drawdown_pct
+except ImportError:
+    strategy_swing_protect_trailing_drawdown_pct = 1.5
+try:
+    from config.config import strategy_swing_be_remainder_drawdown_pct as strategy_swing_be_remainder_drawdown_pct
+except ImportError:
+    strategy_swing_be_remainder_drawdown_pct = 3.0
+try:
+    from config.config import strategy_eod_profit_min_pct as strategy_eod_profit_min_pct
+except ImportError:
+    strategy_eod_profit_min_pct = 1.0
+try:
     from config.config import (
         buy_watchlist_notify_interval_min as buy_watchlist_notify_interval_min,
     )
@@ -180,7 +216,9 @@ from trading.account_settings import (
     get_daily_trade_pct,
     get_initial_capital,
     get_order_size_pct,
+    round_trip_cost_pct,
 )
+from trading.mega_cap import is_mega_cap
 from trading.mode_settings import is_sell_ask_code
 from trading.trade_budget import (
     amount_from_pct,
@@ -1100,9 +1138,13 @@ class AutoTradingStrategy:
             f"동시 보유: 최대 {effective_max_positions()}종목\n"
             f"일반 매수: 최대 {effective_max_buys_per_day()}회/일 · "
             f"트렌드: {strategy_trend_max_buys_per_day}회/일\n\n"
-            "■ 매도 (4시간봉)\n"
+            "■ 매도 (4시간봉 + 확인형 청산)\n"
             "  · 60분봉을 09:00–13:00, 13:00–15:30 완성봉으로 합성\n"
             "  · 종가가 20이평 아래이거나 약세 패턴(쌍봉·머리어깨·하락깃발·하락삼각형)이면 전량 매도\n"
+            f"  · 손절 −{float(strategy_stop_loss_pct):.0f}%(대형)/−{float(strategy_other_stop_loss_pct):.1f}%(그외): 연속 {int(strategy_swing_stop_confirm_cycles)}회 충족 시 매도\n"
+            f"  · 본전스탑: 고점 +{float(strategy_swing_breakeven_activate_pct):.0f}% 후 +{float(strategy_swing_breakeven_floor_pct):.1f}% 이탈 시 절반(1주는 전량)\n"
+            f"  · 수익보호: 고점 +{float(strategy_swing_protect_trailing_activate_pct):.0f}% 후 고점−{float(strategy_swing_protect_trailing_drawdown_pct):.1f}% 이탈 시 전량\n"
+            f"  · 장마감: 대형 외 +{float(strategy_eod_profit_min_pct):.0f}% 이상만 익절 확보. 손실은 다음날로\n"
             "  · /sellask 로 지정한 종목만 텔레그램 승인. 나머지는 자동 매도\n"
             f"  · 재해 손절 −{float(strategy_disaster_stop_pct):.0f}%는 지정 종목도 시장가 자동 매도\n"
             f"  · 4시간 신호는 {'지정가' if strategy_exit_use_limit_orders else '시장가'}\n"
@@ -1189,7 +1231,7 @@ class AutoTradingStrategy:
             + (
                 "■ 국면감지: 참고/알림 (매수 하드게이트 아님)\n"
                 "■ 차트우선: 모멘텀 차트는 +2~+4% 러너만 · 뉴스 심리 -0.70 이하면 매수중단\n"
-                "■ 방어모드: 신규 매수 중단 (매도는 4시간봉·재해 손절)\n"
+                "■ 방어모드: 신규 매수 중단 (매도는 확인형 청산)\n"
                 if chart_primary_mode and regime_enabled
                 else (
                     "■ 국면감지: 강세(모멘텀·눌림·추가) / 횡보(추가만) / "
@@ -1640,7 +1682,11 @@ class AutoTradingStrategy:
     def _exit_needs_confirm(self, reason: str) -> bool:
         if reason.startswith("본전스탑"):
             return True
-        return "수익보호 트레일링" in reason
+        if "수익보호 트레일링" in reason:
+            return True
+        # 확인형 손절: 장중 눌림에 잘리지 않도록 연속 충족을 요구한다.
+        # 재해 손절("재해 손절 ...")은 즉시 매도 대상이라 제외한다.
+        return reason.startswith("손절")
 
     def _exit_confirm_key(self, reason: str) -> str:
         if "잔량 트레일링" in reason:
@@ -1649,6 +1695,8 @@ class AutoTradingStrategy:
             return "breakeven"
         if "수익보호 트레일링" in reason:
             return "protect"
+        if reason.startswith("손절"):
+            return "stop"
         return reason
 
     def _exit_volume_class(
@@ -1656,6 +1704,10 @@ class AutoTradingStrategy:
     ) -> tuple[str, float | None]:
         """본전스탑·수익보호만 분봉 거래량으로 light/normal/heavy 판정."""
         if not reason or not self._exit_needs_confirm(reason):
+            return "normal", None
+        if reason.startswith("손절"):
+            # 확인형 손절은 횟수로만 확인한다. 거래량이 적다고 리셋하면
+            # 저거래량 음봉에서 손절이 영원히 미뤄질 수 있다.
             return "normal", None
         try:
             candles = self.chart.load_minute_candles(code)
@@ -1678,7 +1730,7 @@ class AutoTradingStrategy:
         *,
         volume_class: str = "normal",
     ) -> str | None:
-        """본전스탑·수익보호는 연속 N회 충족해야 청산. 손절·장마감은 즉시.
+        """본전스탑·수익보호·손절은 연속 N회 충족해야 청산. 재해·4시간·장마감은 즉시.
 
         거래량 light: 가짜 눌림으로 대기 카운트 리셋.
         거래량 heavy: 매도 압력으로 즉시 청산.
@@ -1695,10 +1747,12 @@ class AutoTradingStrategy:
         if volume_class == "heavy":
             self.positions.clear_exit_signal(code)
             return reason
-        cycles = max(1, int(strategy_swing_exit_confirm_cycles))
-        count = self.positions.note_exit_signal(
-            code, self._exit_confirm_key(reason)
-        )
+        key = self._exit_confirm_key(reason)
+        if key == "stop":
+            cycles = max(1, int(strategy_swing_stop_confirm_cycles))
+        else:
+            cycles = max(1, int(strategy_swing_exit_confirm_cycles))
+        count = self.positions.note_exit_signal(code, key)
         if count >= cycles:
             return reason
         return None
@@ -1734,6 +1788,68 @@ class AutoTradingStrategy:
         chart_reason = self._chart_4h_reason(holding.code)
         if chart_reason:
             return chart_reason, qty, None
+
+        mega = is_mega_cap(holding.code)
+        peak = state.peak_profit_pct if state else profit
+        entry_qty = getattr(state, "entry_qty", 0) if state else 0
+        if entry_qty <= 0:
+            entry_qty = holding.qty
+        already_sold = max(0, entry_qty - holding.qty)
+
+        # 확인형 손절: 대형 -4%·그 외 -2.5%. 연속 충족 시에만 매도한다.
+        stop_pct = (
+            float(strategy_stop_loss_pct)
+            if mega
+            else float(strategy_other_stop_loss_pct)
+        )
+        if profit <= -stop_pct:
+            return f"손절 ({profit:.2f}% <= -{stop_pct}%)", qty, None
+
+        cost = round_trip_cost_pct()
+        be_act = float(strategy_swing_breakeven_activate_pct)
+        be_floor = float(strategy_swing_breakeven_floor_pct)
+        if peak >= be_act and profit < be_floor and profit >= cost:
+            be_qty = self._calc_stage_sell_qty(
+                entry_qty, sellable, already_sold, 0.50
+            )
+            if be_qty > 0:
+                label = (
+                    f"본전스탑 (고점 {peak:.2f}% → 현재 {profit:.2f}%)"
+                    if entry_qty <= 1 or be_qty >= sellable
+                    else (
+                        f"본전스탑 50% 매도 (고점 {peak:.2f}% → 현재 {profit:.2f}%)"
+                    )
+                )
+                return label, be_qty, None
+
+        be_scaled = bool(getattr(state, "be_scaled", False)) if state else False
+        if be_scaled:
+            remainder_dd = float(strategy_swing_be_remainder_drawdown_pct)
+            remainder_floor = max(0.0, peak - remainder_dd)
+            if profit < remainder_floor:
+                return (
+                    f"본전스탑 잔량 트레일링 (고점 {peak:.2f}% → 현재 {profit:.2f}%)",
+                    qty,
+                    None,
+                )
+        elif peak >= float(strategy_swing_protect_trailing_activate_pct):
+            protect_floor = peak - float(
+                strategy_swing_protect_trailing_drawdown_pct
+            )
+            if profit < protect_floor:
+                return (
+                    f"수익보호 트레일링 (고점 {peak:.2f}% → 현재 {profit:.2f}%)",
+                    qty,
+                    None,
+                )
+
+        # 장마감: 대형 외 종목의 익절만 확보한다. 손실은 강제청산하지 않고
+        # 다음날 확인형 손절·4시간 신호에 맡긴다 (오버나잇 강제던지기 금지).
+        if not mega and self._is_eod_sell_all_time():
+            _, eod = effective_eod_times()
+            if profit >= float(strategy_eod_profit_min_pct):
+                return f"장마감 익절 확보 (+{profit:.2f}%, {eod})", qty, None
+
         return None, 0, None
 
     def _chart_4h_reason(self, code: str, now: datetime | None = None) -> str | None:
