@@ -97,6 +97,28 @@ input {
   font-size: 0.8rem;
 }
 
+.btn.danger {
+  background: rgba(240, 113, 120, 0.15);
+  color: var(--red);
+  border: 1px solid var(--red);
+}
+
+.main-tabs {
+  margin-bottom: 12px;
+}
+
+.main-tabs .stock-tab {
+  flex: 1 1 auto;
+  text-align: center;
+  font-weight: 600;
+}
+
+.futures-controls {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
 .muted {
   color: var(--muted);
   font-size: 0.9rem;

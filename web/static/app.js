@@ -11,6 +11,9 @@ let chartRefreshTimer = null;
 let pendingCommand = null;
 let authBlocked = false;
 let refreshInFlight = false;
+let activeMainTab = "stock";
+let futuresTimer = null;
+let futuresPaused = false;
 
 const $ = (id) => document.getElementById(id);
 
@@ -43,6 +46,7 @@ async function api(path, options = {}) {
       authBlocked = true;
       setToken(null);
       stopChartAutoRefresh();
+      stopFuturesAutoRefresh();
       show("login");
     }
     throw new Error(data.detail || "로그인이 필요합니다.");
@@ -961,6 +965,7 @@ $("command-arg-input").addEventListener("keydown", (e) => {
 $("logout-btn").addEventListener("click", () => {
   authBlocked = true;
   stopChartAutoRefresh();
+  stopFuturesAutoRefresh();
   setToken(null);
   show("login");
 });
@@ -971,7 +976,11 @@ $("refresh-btn").addEventListener("click", async () => {
   btn.textContent = "갱신 중…";
   $("error-banner").classList.add("hidden");
   try {
-    await loadDashboard(true);
+    if (activeMainTab === "futures") {
+      await loadFutures();
+    } else {
+      await loadDashboard(true);
+    }
   } catch (ex) {
     $("error-banner").textContent = ex.message;
     $("error-banner").classList.remove("hidden");
@@ -980,6 +989,165 @@ $("refresh-btn").addEventListener("click", async () => {
     btn.textContent = "전체 새로고침";
   }
 });
+
+function formatUsdt(n) {
+  if (n == null) return "—";
+  const v = Number(n);
+  if (Number.isNaN(v)) return "—";
+  const sign = v > 0 ? "+" : "";
+  return `${sign}${v.toLocaleString("en-US", { maximumFractionDigits: 2 })} USDT`;
+}
+
+function futuresModeLabel(status) {
+  const mode = status.mode || "—";
+  const label = mode === "dry-run" ? "모의" : mode === "testnet" ? "테스트넷" : mode === "live" ? "실전" : mode;
+  const tags = [label];
+  if (status.paused) tags.push("일시중지중");
+  if (status.halted) tags.push("일손실정지");
+  return tags.join(" · ");
+}
+
+function switchMainTab(name) {
+  activeMainTab = name;
+  const isFutures = name === "futures";
+  $("tab-btn-stock").classList.toggle("active", !isFutures);
+  $("tab-btn-futures").classList.toggle("active", isFutures);
+  $("tab-stock").classList.toggle("hidden", isFutures);
+  $("tab-futures").classList.toggle("hidden", !isFutures);
+  if (isFutures) {
+    loadFutures();
+    startFuturesAutoRefresh();
+  } else {
+    stopFuturesAutoRefresh();
+  }
+}
+
+function startFuturesAutoRefresh() {
+  stopFuturesAutoRefresh();
+  futuresTimer = setInterval(() => {
+    loadFutures();
+  }, CHART_REFRESH_MS);
+}
+
+function stopFuturesAutoRefresh() {
+  if (futuresTimer) clearInterval(futuresTimer);
+  futuresTimer = null;
+}
+
+function renderFutures(data) {
+  const badge = $("futures-mode-badge");
+  const pauseBtn = $("futures-pause-btn");
+  const flattenBtn = $("futures-flatten-btn");
+  if (!data.available) {
+    badge.textContent = "오프라인";
+    badge.className = "badge muted-badge";
+    $("futures-status-line").textContent = data.reason || "연결 안 됨";
+    $("futures-equity-value").textContent = "—";
+    $("futures-position-value").textContent = "—";
+    $("futures-position-meta").textContent = "—";
+    $("futures-today-value").textContent = "—";
+    $("futures-week-value").textContent = "—";
+    $("futures-week-meta").textContent = "—";
+    $("futures-updated-line").textContent = "—";
+    $("futures-trades-list").innerHTML = "";
+    pauseBtn.disabled = true;
+    flattenBtn.disabled = true;
+    return;
+  }
+  const st = data.status || {};
+  const stats = data.stats || {};
+  futuresPaused = !!st.paused;
+  badge.textContent = futuresModeLabel(st);
+  badge.className = "badge" + (st.paused || st.halted ? " muted-badge" : "");
+  const sym = `${st.symbol || "—"} ${st.timeframe || ""} x${st.leverage || "—"}`;
+  $("futures-status-line").textContent = st.error ? `${sym} · 오류: ${st.error}` : sym;
+  $("futures-equity-value").textContent =
+    st.equity_usdt != null ? `${Number(st.equity_usdt).toLocaleString("en-US", { maximumFractionDigits: 2 })} USDT` : "—";
+  const pos = st.position;
+  if (!pos) {
+    $("futures-position-value").textContent = "없음";
+    $("futures-position-meta").textContent = "—";
+  } else {
+    const side = String(pos.side || "").toUpperCase();
+    $("futures-position-value").textContent = `${side} ${pos.contracts}`;
+    const parts = [];
+    if (pos.entry_price != null) parts.push(`평단 ${Number(pos.entry_price).toLocaleString("en-US")}`);
+    if (pos.unrealized_pnl != null) parts.push(`미실현 ${formatUsdt(pos.unrealized_pnl)}`);
+    $("futures-position-meta").textContent = parts.join(" · ") || "—";
+  }
+  $("futures-today-value").textContent = formatUsdt(st.realized_today_usdt);
+  $("futures-week-value").textContent = formatUsdt(stats.realized_usdt);
+  $("futures-week-meta").textContent =
+    stats.count != null ? `${stats.count}건 · 승률 ${stats.win_rate != null ? stats.win_rate + "%" : "—"}` : "—";
+  const upd = String(st.updated_at || "").replace("T", " ").slice(0, 19);
+  $("futures-updated-line").textContent = `업데이트 ${upd}${st.last_result ? ` · ${st.last_result}` : ""}`;
+  pauseBtn.disabled = false;
+  pauseBtn.textContent = futuresPaused ? "재개" : "일시중지";
+  flattenBtn.disabled = !pos;
+  const list = $("futures-trades-list");
+  if (!data.trades || !data.trades.length) {
+    list.innerHTML = `<li class="muted">매매 기록 없음</li>`;
+  } else {
+    list.innerHTML = data.trades
+      .map((t) => {
+        const kind = t.event === "close" ? "청산" : t.event === "open" ? "진입" : "명령";
+        const dry = t.dry_run ? " (모의)" : "";
+        const pnl = t.event === "close" && t.pnl_usdt != null ? ` ${formatUsdt(t.pnl_usdt)}` : "";
+        const ts = String(t.ts || "").replace("T", " ").slice(0, 16);
+        const side = t.side ? ` ${escapeHtml(String(t.side).toUpperCase())}` : "";
+        return `<li>${escapeHtml(ts)} ${kind}${side}${pnl}${dry} <span class="muted">${escapeHtml(t.reason || "")}</span></li>`;
+      })
+      .join("");
+  }
+}
+
+async function loadFutures() {
+  try {
+    const data = await api("/api/futures/status");
+    renderFutures(data);
+  } catch (ex) {
+    $("futures-status-line").textContent = ex.message;
+  }
+}
+
+function showFuturesCommandResult(text, ok) {
+  const el = $("futures-command-result");
+  el.textContent = text;
+  el.classList.remove("hidden");
+  el.style.color = ok ? "" : "var(--red)";
+}
+
+async function toggleFuturesPause() {
+  const to = !futuresPaused;
+  if (!window.confirm(to ? "선물 신규 진입을 일시중지할까요? (보유분 관리는 계속)" : "선물 매매를 재개할까요?")) return;
+  try {
+    const res = await api("/api/futures/pause", {
+      method: "POST",
+      body: JSON.stringify({ paused: to }),
+    });
+    futuresPaused = !!res.paused;
+    showFuturesCommandResult(to ? "일시중지됨" : "재개됨", true);
+    await loadFutures();
+  } catch (ex) {
+    showFuturesCommandResult(ex.message, false);
+  }
+}
+
+async function flattenFutures() {
+  if (!window.confirm("선물 포지션을 시장가로 전량 청산할까요?")) return;
+  try {
+    await api("/api/futures/flatten", { method: "POST", body: "{}" });
+    showFuturesCommandResult("청산 요청됨 (다음 봇 사이클에 실행)", true);
+    await loadFutures();
+  } catch (ex) {
+    showFuturesCommandResult(ex.message, false);
+  }
+}
+
+$("tab-btn-stock").addEventListener("click", () => switchMainTab("stock"));
+$("tab-btn-futures").addEventListener("click", () => switchMainTab("futures"));
+$("futures-pause-btn").addEventListener("click", toggleFuturesPause);
+$("futures-flatten-btn").addEventListener("click", flattenFutures);
 
 async function init() {
   if (getToken()) {

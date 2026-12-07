@@ -293,6 +293,7 @@ api_error_notify_cooldown_sec = 1800
 # Tailscale Serve / Caddy 사용 시 127.0.0.1 권장 (docs/REMOTE_ACCESS.md)
 web_host = "127.0.0.1"
 web_port = 8081  # ai_coin(8080)과 동시 실행 — docs/MULTI_APP.md
+futures_data_dir = "/home/ubuntu/apps/ai_coin_futures/data"  # 선물 봇 파일 브리지 (VM 기본값, PC 개발 시 로컬 경로로)
 web_token_expire_hours = 24
 web_tunnel_enabled = True  # OCI 실서비스는 False (nginx+Cloudflare). 이 PC 개발용만 True
 web_tunnel_provider = "cloudflared"  # cloudflared | ngrok

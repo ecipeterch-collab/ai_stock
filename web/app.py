@@ -31,6 +31,7 @@ from pydantic import BaseModel, Field
 
 from web.auth import LoginRequest, TokenResponse, authenticate_user, require_user
 from web.commands import get_command_menu, run_command
+from web.futures import build_futures_snapshot, request_flatten, set_paused
 from web.tunnel import get_external_url, start_web_tunnel, stop_web_tunnel
 
 logger = logging.getLogger(__name__)
@@ -174,6 +175,25 @@ def commands_menu(_user: str = Depends(require_user)) -> dict:
 @app.post("/api/commands/run")
 def commands_run(body: CommandRunBody, _user: str = Depends(require_user)) -> dict:
     return run_command(body.text)
+
+
+class FuturesPauseBody(BaseModel):
+    paused: bool
+
+
+@app.get("/api/futures/status")
+def futures_status(_user: str = Depends(require_user)) -> dict:
+    return build_futures_snapshot()
+
+
+@app.post("/api/futures/pause")
+def futures_pause(body: FuturesPauseBody, _user: str = Depends(require_user)) -> dict:
+    return set_paused(body.paused)
+
+
+@app.post("/api/futures/flatten")
+def futures_flatten(_user: str = Depends(require_user)) -> dict:
+    return request_flatten()
 
 
 @app.exception_handler(RuntimeError)

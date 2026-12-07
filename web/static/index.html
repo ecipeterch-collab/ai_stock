@@ -41,6 +41,12 @@
 
       <div id="error-banner" class="banner error hidden"></div>
 
+      <div class="stock-tabs main-tabs" role="tablist">
+        <button type="button" id="tab-btn-stock" class="stock-tab active">주식</button>
+        <button type="button" id="tab-btn-futures" class="stock-tab">선물</button>
+      </div>
+
+      <div id="tab-stock">
       <section class="panel account-panel">
         <div class="panel-head">
           <h2>원금 대비 손익</h2>
@@ -239,6 +245,53 @@
         </div>
         <pre id="command-result" class="command-result hidden" aria-live="polite"></pre>
       </section>
+      </div>
+
+      <div id="tab-futures" class="hidden">
+        <section class="panel">
+          <div class="panel-head">
+            <h2>선물 봇</h2>
+            <span id="futures-mode-badge" class="badge muted-badge">—</span>
+          </div>
+          <p id="futures-status-line" class="status-line">—</p>
+          <div class="cards">
+            <article class="card">
+              <span class="label">에쿼티</span>
+              <strong id="futures-equity-value">—</strong>
+            </article>
+            <article class="card">
+              <span class="label">포지션</span>
+              <strong id="futures-position-value">—</strong>
+              <span id="futures-position-meta" class="muted hint">—</span>
+            </article>
+            <article class="card">
+              <span class="label">오늘 실현손익</span>
+              <strong id="futures-today-value">—</strong>
+            </article>
+            <article class="card">
+              <span class="label">7일 실현손익</span>
+              <strong id="futures-week-value">—</strong>
+              <span id="futures-week-meta" class="muted hint">—</span>
+            </article>
+          </div>
+          <p id="futures-updated-line" class="status-line muted">—</p>
+        </section>
+
+        <section class="panel">
+          <h2>제어</h2>
+          <div class="futures-controls">
+            <button type="button" id="futures-pause-btn" class="btn primary small">일시중지</button>
+            <button type="button" id="futures-flatten-btn" class="btn danger small">전량청산</button>
+          </div>
+          <p class="muted cmd-hint">일시중지는 신규 진입만 중단하고 보유 포지션 관리는 계속됩니다. 전량청산은 다음 봇 사이클에 시장가로 청산됩니다.</p>
+          <p id="futures-command-result" class="status-line hidden"></p>
+        </section>
+
+        <section class="panel">
+          <h2>최근 매매</h2>
+          <ul id="futures-trades-list" class="trades-list"></ul>
+        </section>
+      </div>
 
       <footer class="footer">
         <span id="updated-at">—</span>
