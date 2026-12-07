@@ -103,6 +103,8 @@ def test_defensive_buy_phase_records_skip_reason(monkeypatch) -> None:
     strat._buy_count = 0
     strat._trend_buy_count = 0
     strat._crash_buy_count = 0
+    strat._bear_buy_count_date = strat._buy_count_date
+    strat._bear_buy_count = 0
     strat.proposals = MagicMock()
     news = MarketNewsContext(defensive_mode=True, sentiment=-1.0)
     result = AutoRunResult()

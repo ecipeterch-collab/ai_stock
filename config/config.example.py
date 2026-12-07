@@ -260,6 +260,13 @@ regime_bull_channels = ("momentum", "pullback", "addon")
 regime_sideways_channels = ("addon",)  # 횡보: 신규매수 없음, 추가매수만
 regime_bear_channels = ("crash", "addon")
 regime_high_vol_channels = ("momentum", "crash", "addon")  # 눌림 제거
+# 약세장 눌림 매수 완화: 약세에도 눌림 채널을 열되 엄격 조건 적용
+strategy_bear_pullback_enabled = True  # False면 종전대로 약세 신규매수 차단
+strategy_bear_max_buys_per_day = 2
+strategy_bear_chart_min_score = 12.0  # 일반 8.0보다 엄격 (만점 15)
+strategy_bear_pullback_max_qty = 1  # 약세 눌림 1회 최대 수량 (안전장치)
+# 장마감 매수 0건 알림
+strategy_eod_nobuy_alert_enabled = True
 
 # 드로다운 스케일 매수 — 벤치마크 MDD에 따른 포지션 배수
 drawdown_scale_enabled = True

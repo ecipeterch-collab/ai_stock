@@ -166,6 +166,26 @@ try:
     )
 except ImportError:
     buy_watchlist_notify_interval_min = 15
+try:
+    from config.config import strategy_bear_pullback_enabled as strategy_bear_pullback_enabled
+except ImportError:
+    strategy_bear_pullback_enabled = True
+try:
+    from config.config import strategy_bear_max_buys_per_day as strategy_bear_max_buys_per_day
+except ImportError:
+    strategy_bear_max_buys_per_day = 2
+try:
+    from config.config import strategy_bear_chart_min_score as strategy_bear_chart_min_score
+except ImportError:
+    strategy_bear_chart_min_score = 12.0
+try:
+    from config.config import strategy_bear_pullback_max_qty as strategy_bear_pullback_max_qty
+except ImportError:
+    strategy_bear_pullback_max_qty = 1
+try:
+    from config.config import strategy_eod_nobuy_alert_enabled as strategy_eod_nobuy_alert_enabled
+except ImportError:
+    strategy_eod_nobuy_alert_enabled = True
 from kiwoom.client import KiwoomAPIError, KiwoomClient
 from trading.market_utils import (
     calc_profit_pct,
@@ -245,6 +265,7 @@ from trading.orb import (
 )
 from trading.market_regime import (
     MarketContext,
+    MarketRegime,
     format_buy_meta,
     is_channel_allowed,
     detect_regime,
@@ -368,6 +389,9 @@ class AutoTradingStrategy:
         self._trend_buy_count = 0
         self._crash_buy_count_date: date | None = None
         self._crash_buy_count = 0
+        self._bear_buy_count_date: date | None = None
+        self._bear_buy_count = 0
+        self._eod_nobuy_alert_date: date | None = None
         self._addon_buys_today: dict[str, int] = {}
         self._seen_fill_keys: set[str] = set()
         self._holdings_cache: list[HoldingView] | None = None
@@ -604,6 +628,37 @@ class AutoTradingStrategy:
         self._breaker_alert_date = today
         result.add_event(f"【매수 중지】\n{message}")
 
+    def _maybe_alert_eod_no_buys(self, result: AutoRunResult) -> None:
+        """장마감 후 당일 매수 0건이면 사유를 하루 1회 텔레그램 알림."""
+        if not strategy_eod_nobuy_alert_enabled:
+            return
+        if market_status_text() != "장마감":
+            return
+        today = date.today()
+        if self._eod_nobuy_alert_date == today:
+            return
+        self._reset_daily_counter()
+        buys = self._buy_count + self._trend_buy_count + self._crash_buy_count
+        if buys > 0:
+            return
+        self._eod_nobuy_alert_date = today
+        snap = self._cycle_ctx.regime if self._cycle_ctx else None
+        if snap is None:
+            regime_txt = "장중 미점검"
+            skip = "장중 미점검"
+        else:
+            regime_txt = (
+                f"{snap.label} ({snap.message})" if snap.message else snap.label
+            )
+            skip = getattr(self, "_buy_skip_reason", None) or "후보 없음"
+        sells = len(self._today_sell_events())
+        result.add_event(
+            "【마감】 오늘 매수 없음\n"
+            f"국면: {regime_txt}\n"
+            f"사유: {skip}\n"
+            f"매도: {sells}건"
+        )
+
     def _today_journal_events(self) -> list:
         """오늘 날짜의 저널 이벤트만 반환."""
         today = date.today().isoformat()
@@ -662,6 +717,18 @@ class AutoTradingStrategy:
             reasons.append(
                 f"트렌드 매수 횟수 한도 "
                 f"({self._trend_buy_count}/{strategy_trend_max_buys_per_day}회)"
+            )
+        snap = self._cycle_ctx.regime if self._cycle_ctx else None
+        if (
+            not is_scalping_mode()
+            and strategy_bear_pullback_enabled
+            and snap is not None
+            and snap.regime == MarketRegime.BEAR
+            and not self._can_bear_buy_today()
+        ):
+            reasons.append(
+                "약세 눌림 횟수 한도 "
+                f"({self._bear_buy_count}/{int(strategy_bear_max_buys_per_day)}회)"
             )
 
         return reasons
@@ -1161,6 +1228,7 @@ class AutoTradingStrategy:
                 "  · 전략점수·뉴스는 참고/알림 (방어·심리 중단선은 하드스톱)\n"
                 f"  · 매수 후보 텔레그램: 목록 바뀔 때만, 최소 {int(buy_watchlist_notify_interval_min)}분\n"
                 "  · ETF/ETN 제외 · 보유·미체결 제외\n"
+                f"  · 약세장 눌림: 차트 ≥{float(strategy_bear_chart_min_score):.0f}점 · 일 {int(strategy_bear_max_buys_per_day)}회 · {int(strategy_bear_pullback_max_qty)}주\n"
                 if chart_primary_mode
                 else (
                     "■ 매수 (모멘텀·ORB 우선)\n"
@@ -1398,6 +1466,9 @@ class AutoTradingStrategy:
         if self._crash_buy_count_date != today:
             self._crash_buy_count_date = today
             self._crash_buy_count = 0
+        if self._bear_buy_count_date != today:
+            self._bear_buy_count_date = today
+            self._bear_buy_count = 0
         if getattr(self, "proposals", None) is not None:
             self.proposals.reset_day(today)
 
@@ -1437,6 +1508,14 @@ class AutoTradingStrategy:
     def _record_crash_buy(self) -> None:
         self._reset_daily_counter()
         self._crash_buy_count += 1
+
+    def _can_bear_buy_today(self) -> bool:
+        self._reset_daily_counter()
+        return self._bear_buy_count < int(strategy_bear_max_buys_per_day)
+
+    def _record_bear_buy(self) -> None:
+        self._reset_daily_counter()
+        self._bear_buy_count += 1
 
     @staticmethod
     def _consecutive_loss_count(sells: list) -> int:
@@ -2821,8 +2900,25 @@ class AutoTradingStrategy:
             snap,
             in_morning=self._in_morning_buy_window(),
         )
+        bear_pullback = (
+            strategy_bear_pullback_enabled
+            and not is_scalping_mode()
+            and snap is not None
+            and snap.regime == MarketRegime.BEAR
+        )
+        if bear_pullback:
+            # 약세 완화: 눌림만 허용 (모멘텀 추격은 차단 유지)
+            allow_pullback = True
         if not allow_momentum and not allow_pullback:
             reason = "차트우선 - 국면/시간상 채널 없음"
+            self._mark_buy_skip(reason)
+            result.add_report(self._heartbeat(reason))
+            return
+        if bear_pullback and not self._can_bear_buy_today():
+            reason = (
+                "약세 눌림 한도 "
+                f"({self._bear_buy_count}/{int(strategy_bear_max_buys_per_day)}회)"
+            )
             self._mark_buy_skip(reason)
             result.add_report(self._heartbeat(reason))
             return
@@ -2895,6 +2991,15 @@ class AutoTradingStrategy:
             return
 
         best, adjusted, chart_result, used_momentum = picked
+        if bear_pullback and not used_momentum:
+            if chart_result.score < float(strategy_bear_chart_min_score):
+                reason = (
+                    f"약세 차트 미달 ({chart_result.score:.0f} < "
+                    f"{float(strategy_bear_chart_min_score):.0f}점)"
+                )
+                self._mark_buy_skip(reason)
+                result.add_report(self._heartbeat(reason))
+                return
         hard_stop, adjusted, news_gate_note = news_score_gate(
             base_score=adjusted,
             news=news,
@@ -2929,7 +3034,13 @@ class AutoTradingStrategy:
         if news_gate_note:
             news_note = f"{news_note} · {news_gate_note}".strip(" ·")
         self._execute_buy(
-            best, adjusted, reason, result, news_note, channel=buy_channel
+            best,
+            adjusted,
+            reason,
+            result,
+            news_note,
+            channel=buy_channel,
+            bear_pullback=bear_pullback and not used_momentum,
         )
 
     def _run_crash_buy_phase(
@@ -3256,11 +3367,16 @@ class AutoTradingStrategy:
         news_note: str = "",
         *,
         channel: str = "pullback",
+        bear_pullback: bool = False,
     ) -> None:
         try:
             order_qty = self._calc_order_qty(
                 candidate.current_price, channel=channel
             )
+            if bear_pullback:
+                order_qty = min(
+                    order_qty, max(0, int(strategy_bear_pullback_max_qty))
+                )
             if order_qty <= 0:
                 reason = self._qty_skip_reason(
                     candidate.name, candidate.code, candidate.current_price
@@ -3274,6 +3390,8 @@ class AutoTradingStrategy:
                 dmst_stex_tp=dmst_stex_tp,
             )
             self._record_buy()
+            if bear_pullback:
+                self._record_bear_buy()
             self._note_buy_notional(order_qty, candidate.current_price)
             ord_no = order.get("ord_no", "")
             self.positions.register(
@@ -3515,6 +3633,7 @@ class AutoTradingStrategy:
             except (KiwoomAPIError, requests.RequestException):
                 pass
             result.add_report(self._heartbeat("장 마감 - 규칙 대기"))
+            self._maybe_alert_eod_no_buys(result)
 
         result.add_report(self._portfolio_summary(holdings, sold_count))
         return result
