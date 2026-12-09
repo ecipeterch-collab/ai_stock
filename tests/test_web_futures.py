@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta
 
-from web.app import FuturesPauseBody, futures_flatten, futures_pause, futures_status
+import pytest
+
+from web.app import FuturesPauseBody, futures_chart, futures_flatten, futures_pause, futures_status
 from web.futures import (
     build_futures_snapshot,
     futures_data_dir,
@@ -133,3 +135,115 @@ def test_snapshot_trades_include_symbol_and_positions(tmp_path):
         "BTC/USDT:USDT",
         "XRP/USDT:USDT",
     ]
+
+
+def test_normalize_futures_symbol():
+    from web.futures import normalize_futures_symbol
+
+    assert normalize_futures_symbol("BTC") == "BTCUSDT"
+    assert normalize_futures_symbol("btcusdt") == "BTCUSDT"
+    assert normalize_futures_symbol("BTC/USDT:USDT") == "BTCUSDT"
+    with pytest.raises(ValueError):
+        normalize_futures_symbol("USDT")
+    with pytest.raises(ValueError):
+        normalize_futures_symbol("!!!")
+
+
+def _klines_payload(base, hours=5):
+    return [
+        [int((base - timedelta(hours=i)).timestamp()) * 1000, "90000", "91000", "89000", "90500", "1.0"]
+        for i in range(hours, 0, -1)
+    ]
+
+
+class _KlinesResp:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self):
+        return json.dumps(self._payload).encode("utf-8")
+
+
+def test_build_futures_chart_maps_klines_and_markers(tmp_path, monkeypatch):
+    from web.futures import build_futures_chart
+
+    _write(tmp_path / "futures_status.json", _status(timeframe="1h"))
+    base = datetime.now().replace(minute=0, second=0, microsecond=0)
+    (tmp_path / "futures_trades.jsonl").write_text(
+        "\n".join(
+            [
+                _journal_line(
+                    event="open", symbol="BTC/USDT:USDT", side="long", qty=0.5,
+                    entry=90000.0, ts=base.isoformat(timespec="seconds"),
+                ),
+                _journal_line(
+                    event="close", symbol="BTC/USDT:USDT", side="long", qty=0.5,
+                    entry=90000.0, exit=91000.0, pnl_usdt=500.0,
+                    ts=(base + timedelta(hours=2)).isoformat(timespec="seconds"),
+                ),
+                _journal_line(
+                    event="open", symbol="XRP/USDT:USDT", side="short", qty=10,
+                    entry=2.0, ts=base.isoformat(timespec="seconds"),
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    captured = {}
+
+    def _fake_urlopen(req, timeout=15):
+        captured["url"] = req.full_url
+        return _KlinesResp(_klines_payload(base))
+
+    monkeypatch.setattr("web.futures.urllib.request.urlopen", _fake_urlopen)
+    out = build_futures_chart("BTC", tmp_path)
+    assert out["error"] is None
+    assert out["market"] == "BTCUSDT"
+    assert "symbol=BTCUSDT" in captured["url"] and "interval=1h" in captured["url"]
+    assert len(out["candles"]) == 5
+    assert out["candles"][0]["time"] == int((base - timedelta(hours=5)).timestamp())
+    assert [m["type"] for m in out["markers"]] == ["buy", "exit"]
+    assert out["markers"][1]["pnl_usdt"] == 500.0
+
+
+def test_build_futures_chart_invalid_symbol(tmp_path):
+    from web.futures import build_futures_chart
+
+    out = build_futures_chart("!!!", tmp_path)
+    assert out["candles"] == [] and out["error"]
+
+
+def test_build_futures_chart_fetch_error_keeps_markers(tmp_path, monkeypatch):
+    from web.futures import build_futures_chart
+
+    _write(tmp_path / "futures_status.json", _status())
+    (tmp_path / "futures_trades.jsonl").write_text(
+        _journal_line(event="open", symbol="BTC/USDT:USDT", side="long", qty=0.5, entry=90000.0) + "\n",
+        encoding="utf-8",
+    )
+
+    def _boom(req, timeout=15):
+        raise OSError("net down")
+
+    monkeypatch.setattr("web.futures.urllib.request.urlopen", _boom)
+    out = build_futures_chart("BTC", tmp_path)
+    assert out["candles"] == [] and "net down" in out["error"]
+    assert len(out["markers"]) == 1
+
+
+def test_chart_endpoint(tmp_path, monkeypatch):
+    monkeypatch.setattr("web.futures._CONFIGURED_DIR", str(tmp_path))
+    _write(tmp_path / "futures_status.json", _status())
+    monkeypatch.setattr(
+        "web.futures.urllib.request.urlopen", lambda req, timeout=15: _KlinesResp([])
+    )
+    out = futures_chart(symbol="ETH", limit=10)
+    assert out["market"] == "ETHUSDT"
+    assert out["candles"] == [] and out["error"] is None

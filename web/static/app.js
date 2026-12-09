@@ -14,6 +14,9 @@ let refreshInFlight = false;
 let activeMainTab = "stock";
 let futuresTimer = null;
 let futuresPaused = false;
+let futuresChart = null;
+let futuresChartSeries = null;
+let selectedFuturesSymbol = null;
 
 const $ = (id) => document.getElementById(id);
 
@@ -1128,6 +1131,128 @@ function renderFutures(data) {
       })
       .join("");
   }
+  renderFuturesSymbolTabs(st.symbols || (st.symbol ? [st.symbol] : []));
+}
+
+function destroyFuturesChart() {
+  if (futuresChart) {
+    futuresChart.remove();
+    futuresChart = null;
+    futuresChartSeries = null;
+  }
+}
+
+function renderFuturesSymbolTabs(symbols) {
+  const tabs = $("futures-symbol-tabs");
+  const list = Array.isArray(symbols) ? symbols.filter(Boolean) : [];
+  if (!list.length) {
+    tabs.innerHTML = "";
+    selectedFuturesSymbol = null;
+    return;
+  }
+  if (!list.includes(selectedFuturesSymbol)) {
+    selectedFuturesSymbol = list[0];
+  }
+  tabs.innerHTML = "";
+  for (const sym of list) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "stock-tab" + (sym === selectedFuturesSymbol ? " active" : "");
+    btn.dataset.symbol = sym;
+    btn.textContent = futuresShortSymbol(sym);
+    btn.addEventListener("click", () => {
+      selectedFuturesSymbol = sym;
+      tabs.querySelectorAll(".stock-tab").forEach((b) => b.classList.toggle("active", b.dataset.symbol === sym));
+      loadFuturesChart(sym);
+    });
+    tabs.appendChild(btn);
+  }
+  loadFuturesChart(selectedFuturesSymbol, { silent: true });
+}
+
+async function loadFuturesChart(symbol, opts = {}) {
+  const silent = opts.silent === true;
+  const loading = $("futures-chart-loading");
+  const errLine = $("futures-chart-error");
+  if (!silent) {
+    loading.classList.remove("hidden");
+    $("futures-chart-wrap").classList.add("hidden");
+    errLine.classList.add("hidden");
+  }
+  try {
+    const data = await api(`/api/futures/chart?symbol=${encodeURIComponent(symbol)}&limit=180`);
+    renderFuturesChart(data);
+  } catch (ex) {
+    if (!silent) {
+      loading.classList.add("hidden");
+      errLine.textContent = ex.message;
+      errLine.classList.remove("hidden");
+    }
+  }
+}
+
+function renderFuturesChart(data) {
+  const wrap = $("futures-chart-wrap");
+  const container = $("futures-candle-chart");
+  const loading = $("futures-chart-loading");
+  const errLine = $("futures-chart-error");
+  loading.classList.add("hidden");
+  if (data.error) {
+    wrap.classList.add("hidden");
+    errLine.textContent = data.error;
+    errLine.classList.remove("hidden");
+    return;
+  }
+  if (!data.candles || !data.candles.length) {
+    wrap.classList.add("hidden");
+    errLine.textContent = "차트 데이터 없음";
+    errLine.classList.remove("hidden");
+    return;
+  }
+  errLine.classList.add("hidden");
+  wrap.classList.remove("hidden");
+  destroyFuturesChart();
+  if (typeof LightweightCharts === "undefined") {
+    errLine.textContent = "차트 라이브러리 로드 실패";
+    errLine.classList.remove("hidden");
+    return;
+  }
+  $("futures-chart-badge").textContent = data.interval || "1h";
+  container.innerHTML = "";
+  futuresChart = LightweightCharts.createChart(container, {
+    width: container.clientWidth,
+    height: 280,
+    layout: { background: { color: "#1a2332" }, textColor: "#8b9cb3" },
+    grid: { vertLines: { color: "#2d3a4d" }, horzLines: { color: "#2d3a4d" } },
+    rightPriceScale: { borderColor: "#2d3a4d" },
+    timeScale: { borderColor: "#2d3a4d", timeVisible: true, secondsVisible: false },
+  });
+  futuresChartSeries = futuresChart.addCandlestickSeries({
+    upColor: "#3dd68c",
+    downColor: "#f07178",
+    borderVisible: false,
+    wickUpColor: "#3dd68c",
+    wickDownColor: "#f07178",
+  });
+  futuresChartSeries.setData(data.candles);
+  const markers = (data.markers || []).map((m) => {
+    if (m.type === "exit") {
+      const win = (m.pnl_usdt || 0) >= 0;
+      return { time: m.time, position: "aboveBar", color: win ? "#3dd68c" : "#f07178", shape: "circle", text: "C" };
+    }
+    const isBuy = m.type === "buy";
+    return {
+      time: m.time,
+      position: isBuy ? "belowBar" : "aboveBar",
+      color: isBuy ? "#3d8bfd" : "#f07178",
+      shape: isBuy ? "arrowUp" : "arrowDown",
+      text: isBuy ? "B" : "S",
+    };
+  });
+  if (markers.length) {
+    futuresChartSeries.setMarkers(markers);
+  }
+  futuresChart.timeScale().fitContent();
 }
 
 async function loadFutures() {

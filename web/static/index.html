@@ -281,6 +281,20 @@
         </section>
 
         <section class="panel">
+          <div class="panel-head">
+            <h2>종목 차트</h2>
+            <span id="futures-chart-badge" class="badge muted-badge">1h</span>
+          </div>
+          <p class="muted">시간봉 · 진입/청산 표시</p>
+          <div id="futures-symbol-tabs" class="stock-tabs"></div>
+          <div id="futures-chart-loading" class="muted empty hidden">차트 불러오는 중…</div>
+          <div id="futures-chart-wrap" class="stock-chart-wrap hidden">
+            <div id="futures-candle-chart" aria-label="선물 봉차트"></div>
+          </div>
+          <p id="futures-chart-error" class="status-line hidden"></p>
+        </section>
+
+        <section class="panel">
           <h2>제어</h2>
           <div class="futures-controls">
             <button type="button" id="futures-pause-btn" class="btn primary small">일시중지</button>

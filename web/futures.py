@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -21,6 +23,10 @@ JOURNAL_FILENAME = "futures_trades.jsonl"
 STALE_AFTER_SEC = 600
 RECENT_TRADES_LIMIT = 20
 STATS_DAYS = 7
+KLINES_HOST = "https://data-api.binance.vision"
+KLINES_LIMIT_DEFAULT = 180
+KLINES_LIMIT_MAX = 500
+CHART_INTERVAL_SEC = {"15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}
 
 
 def futures_data_dir() -> Path:
@@ -159,4 +165,144 @@ def build_futures_snapshot(data_dir: Path | None = None) -> dict:
         "status": status,
         "trades": trades,
         "stats": stats,
+    }
+
+
+_QUOTES = ("USDT", "BUSD", "USDC", "FDUSD", "TUSD")
+
+
+def normalize_futures_symbol(value: str) -> str:
+    """BTC / BTCUSDT / BTC/USDT:USDT -> BTCUSDT (spot klines market)."""
+    raw = re.sub(r"[^A-Za-z0-9]", "", str(value or "")).upper()
+    if not raw or len(raw) > 16:
+        raise ValueError(f"잘못된 심볼: {value}")
+    for quote in _QUOTES:
+        if raw.endswith(quote) and len(raw) > len(quote):
+            return raw
+    if raw in _QUOTES:
+        raise ValueError(f"잘못된 심볼: {value}")
+    return raw + "USDT"
+
+
+def short_futures_symbol(value: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]", "", str(value or "").split("/")[0]).upper()
+
+
+def fetch_spot_klines(
+    market: str, interval: str = "1h", limit: int = KLINES_LIMIT_DEFAULT
+) -> list[dict]:
+    limit = max(10, min(int(limit), KLINES_LIMIT_MAX))
+    url = f"{KLINES_HOST}/api/v3/klines?symbol={market}&interval={interval}&limit={limit}"
+    req = urllib.request.Request(url, headers={"User-Agent": "ai-stock/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as res:
+            rows = json.loads(res.read().decode("utf-8"))
+    except Exception as exc:
+        raise RuntimeError(f"시세 조회 실패: {exc}") from exc
+    if isinstance(rows, dict):
+        raise RuntimeError(f"시세 조회 실패: {rows.get('msg', rows)}")
+    candles: list[dict] = []
+    for row in rows:
+        try:
+            candles.append(
+                {
+                    "time": int(row[0]) // 1000,
+                    "open": float(row[1]),
+                    "high": float(row[2]),
+                    "low": float(row[3]),
+                    "close": float(row[4]),
+                }
+            )
+        except (IndexError, TypeError, ValueError):
+            continue
+    return candles
+
+
+def _chart_markers(data_dir: Path, short: str, bucket_sec: int) -> list[dict]:
+    markers: list[dict] = []
+    if not short:
+        return markers
+    for e in _journal_events(data_dir):
+        if e.get("event") not in ("open", "close"):
+            continue
+        if short_futures_symbol(e.get("symbol", "")) != short:
+            continue
+        ts = _parse_ts(e.get("ts"))
+        if ts is None:
+            continue
+        bucket = int(ts.timestamp()) // bucket_sec * bucket_sec
+        side = str(e.get("side", "")).lower()
+        if e.get("event") == "open":
+            markers.append(
+                {
+                    "time": bucket,
+                    "ts": e.get("ts", ""),
+                    "type": "buy" if side == "long" else "sell",
+                    "price": e.get("entry"),
+                    "qty": e.get("qty"),
+                }
+            )
+        else:
+            try:
+                pnl = float(e.get("pnl_usdt") or 0.0)
+            except (TypeError, ValueError):
+                pnl = 0.0
+            markers.append(
+                {
+                    "time": bucket,
+                    "ts": e.get("ts", ""),
+                    "type": "exit",
+                    "price": e.get("exit"),
+                    "qty": e.get("qty"),
+                    "pnl_usdt": pnl,
+                }
+            )
+    markers.sort(key=lambda m: m["time"])
+    return markers
+
+
+def build_futures_chart(
+    symbol: str,
+    data_dir: Path | None = None,
+    *,
+    interval: str = "1h",
+    limit: int = KLINES_LIMIT_DEFAULT,
+) -> dict:
+    d = Path(data_dir) if data_dir else futures_data_dir()
+    try:
+        market = normalize_futures_symbol(symbol)
+    except ValueError as exc:
+        return {
+            "symbol": symbol,
+            "market": None,
+            "interval": interval,
+            "candles": [],
+            "markers": [],
+            "error": str(exc),
+        }
+    short = short_futures_symbol(market)
+    status = _read_json(d / STATUS_FILENAME) or {}
+    interval = str(status.get("timeframe") or interval)
+    if interval not in CHART_INTERVAL_SEC:
+        interval = "1h"
+    bucket_sec = CHART_INTERVAL_SEC[interval]
+    markers = _chart_markers(d, short, bucket_sec)
+    try:
+        candles = fetch_spot_klines(market, interval, limit)
+    except Exception as exc:
+        return {
+            "symbol": symbol,
+            "market": market,
+            "interval": interval,
+            "candles": [],
+            "markers": markers,
+            "error": str(exc),
+        }
+    return {
+        "symbol": symbol,
+        "market": market,
+        "interval": interval,
+        "candles": candles,
+        "markers": markers,
+        "error": None,
     }

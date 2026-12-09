@@ -31,7 +31,12 @@ from pydantic import BaseModel, Field
 
 from web.auth import LoginRequest, TokenResponse, authenticate_user, require_user
 from web.commands import get_command_menu, run_command
-from web.futures import build_futures_snapshot, request_flatten, set_paused
+from web.futures import (
+    build_futures_chart,
+    build_futures_snapshot,
+    request_flatten,
+    set_paused,
+)
 from web.tunnel import get_external_url, start_web_tunnel, stop_web_tunnel
 
 logger = logging.getLogger(__name__)
@@ -184,6 +189,15 @@ class FuturesPauseBody(BaseModel):
 @app.get("/api/futures/status")
 def futures_status(_user: str = Depends(require_user)) -> dict:
     return build_futures_snapshot()
+
+
+@app.get("/api/futures/chart")
+def futures_chart(
+    symbol: str = "BTC",
+    limit: int = 180,
+    _user: str = Depends(require_user),
+) -> dict:
+    return build_futures_chart(symbol, limit=limit)
 
 
 @app.post("/api/futures/pause")
