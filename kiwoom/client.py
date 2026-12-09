@@ -9,11 +9,7 @@ from typing import Any
 import requests
 
 from config.config import (
-    paper_app_key,
-    paper_app_secret,
     paper_host_url,
-    real_app_key,
-    real_app_secret,
     real_host_url,
     use_paper,
     dmst_stex_tp,
@@ -23,6 +19,8 @@ from config.config import (
     kiwoom_rank_stex_tp,
     kiwoom_real_min_request_interval_sec,
 )
+
+from config.secrets import load_secrets
 
 TOKEN_ENDPOINT = "/oauth2/token"
 TOKEN_REVOKE_ENDPOINT = "/oauth2/revoke"
@@ -76,15 +74,17 @@ class KiwoomClient:
 
     def __init__(self, paper: bool | None = None) -> None:
         self.paper = use_paper if paper is None else paper
+        # 키 출처 우선순위: 환경변수 > local_secrets.py > config.py > 내장 기본값
+        creds = load_secrets()
         if self.paper:
             self.host = paper_host_url
-            self.app_key = paper_app_key
-            self.app_secret = paper_app_secret
+            self.app_key = creds.paper_app_key
+            self.app_secret = creds.paper_app_secret
             self._min_request_interval_sec = float(kiwoom_paper_min_request_interval_sec)
         else:
             self.host = real_host_url
-            self.app_key = real_app_key
-            self.app_secret = real_app_secret
+            self.app_key = creds.real_app_key
+            self.app_secret = creds.real_app_secret
             self._min_request_interval_sec = float(kiwoom_real_min_request_interval_sec)
 
         self._token: str | None = None

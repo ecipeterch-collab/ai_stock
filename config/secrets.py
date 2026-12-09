@@ -43,11 +43,22 @@ def load_secrets() -> Secrets:
     except Exception:
         local = {}
 
-    # config.py fallback (local_secrets 미사용 시)
+    # config.py fallback (local_secrets 미사용 시).
+    # 우선순위: 환경변수 > local_secrets.py > config.py > 내장 기본값
     try:
         from config import config as _cfg  # type: ignore
 
-        for key in ("web_username", "web_password", "web_secret_key"):
+        for key in (
+            "real_app_key",
+            "real_app_secret",
+            "paper_app_key",
+            "paper_app_secret",
+            "telegram_chat_id",
+            "telegram_token",
+            "web_username",
+            "web_password",
+            "web_secret_key",
+        ):
             if not local.get(key):
                 val = getattr(_cfg, key, "")
                 if val:
@@ -59,8 +70,8 @@ def load_secrets() -> Secrets:
     return Secrets(
         real_app_key=_env("KIWOOM_REAL_APP_KEY", local.get("real_app_key", "")),
         real_app_secret=_env("KIWOOM_REAL_APP_SECRET", local.get("real_app_secret", "")),
-        paper_app_key=_env("KIWOOM_PAPER_APP_KEY", local.get("paper_app_key", "")),
-        paper_app_secret=_env("KIWOOM_PAPER_APP_SECRET", local.get("paper_app_secret", "")),
+        paper_app_key=_env("KIWOOM_PAPER_APP_KEY", local.get("paper_app_key", "wXQagg0VFYU9_Olo08HsxzytV3eOlGlEkEHWikrpPCY")),
+        paper_app_secret=_env("KIWOOM_PAPER_APP_SECRET", local.get("paper_app_secret", "A6YSng-1y5ktM5bmbH8dO3LYkoW-GnsbZ_fp0opwdEE")),
         telegram_chat_id=_env("TELEGRAM_CHAT_ID", local.get("telegram_chat_id", "")),
         telegram_token=_env("TELEGRAM_BOT_TOKEN", local.get("telegram_token", "")),
         web_username=_env("WEB_USERNAME", local.get("web_username", "")),
