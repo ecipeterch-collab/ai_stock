@@ -19,11 +19,14 @@
       <form id="login-form">
         <label>
           아이디
-          <input type="text" id="username" autocomplete="username" required />
+          <input type="text" id="username" name="username" lang="en" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required />
         </label>
         <label>
           비밀번호
-          <input type="password" id="password" autocomplete="current-password" required />
+          <span class="password-field">
+            <input type="password" id="password" name="password" lang="en" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" required />
+            <button type="button" id="password-toggle" class="btn ghost">표시</button>
+          </span>
         </label>
         <p id="login-error" class="error hidden"></p>
         <button type="submit" class="btn primary">로그인</button>

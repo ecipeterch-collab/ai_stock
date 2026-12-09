@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import secrets
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
@@ -48,6 +49,22 @@ def _web_credentials() -> tuple[str, str, str]:
     return username, password, secret
 
 
+def _normalize_login_text(value: str) -> str:
+    """휴대폰 키보드가 넣는 대소문자·공백·호환 문자를 로그인 비교용으로 정리한다.
+
+    삼성 인터넷은 아이디 첫 글자를 대문자로 바꾸고, 비밀번호는 마스킹된 채
+    소문자로 입력되는 경우가 있다. 자격 증명은 대소문자 없이 비교한다.
+    """
+    text = unicodedata.normalize("NFKC", value)
+    for ch in ("\u200b", "\ufeff", "\u2060"):
+        text = text.replace(ch, "")
+    return text.strip().casefold()
+
+
+def _same_secret(left: str, right: str) -> bool:
+    return secrets.compare_digest(left.encode("utf-8"), right.encode("utf-8"))
+
+
 def _check_rate_limit(client_key: str) -> None:
     now = datetime.now(timezone.utc).timestamp()
     attempts = _login_attempts.setdefault(client_key, [])
@@ -62,8 +79,10 @@ def _check_rate_limit(client_key: str) -> None:
 def authenticate_user(username: str, password: str, client_key: str = "global") -> TokenResponse:
     _check_rate_limit(client_key)
     expected_user, expected_pass, secret = _web_credentials()
-    ok = secrets.compare_digest(username.strip(), expected_user) and secrets.compare_digest(
-        password, expected_pass
+    ok = _same_secret(
+        _normalize_login_text(username), _normalize_login_text(expected_user)
+    ) and _same_secret(
+        _normalize_login_text(password), _normalize_login_text(expected_pass)
     )
     _login_attempts.setdefault(client_key, []).append(
         datetime.now(timezone.utc).timestamp()

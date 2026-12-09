@@ -69,7 +69,23 @@ input {
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--text);
-  font-size: 1rem;
+  font-size: 16px;
+}
+
+.password-field {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.password-field input {
+  flex: 1;
+  min-width: 0;
+}
+
+.password-field .btn {
+  flex: 0 0 auto;
+  padding: 12px;
 }
 
 .btn {
