@@ -109,3 +109,27 @@ def test_endpoints_use_configured_dir(tmp_path, monkeypatch):
     assert futures_status()["available"] is True
     assert futures_pause(FuturesPauseBody(paused=True)) == {"ok": True, "paused": True}
     assert futures_flatten() == {"ok": True, "action": "flatten"}
+
+
+def test_snapshot_trades_include_symbol_and_positions(tmp_path):
+    _write(
+        tmp_path / "futures_status.json",
+        _status(
+            symbols=["BTC/USDT:USDT", "XRP/USDT:USDT"],
+            positions=[
+                {"symbol": "BTC/USDT:USDT", "side": "long", "contracts": 0.5},
+                {"symbol": "XRP/USDT:USDT", "side": "short", "contracts": 10},
+            ],
+        ),
+    )
+    (tmp_path / "futures_trades.jsonl").write_text(
+        _journal_line(event="open", symbol="XRP/USDT:USDT", side="short", qty=10) + "\n",
+        encoding="utf-8",
+    )
+    snap = build_futures_snapshot(tmp_path)
+    assert snap["available"] is True
+    assert snap["trades"][0]["symbol"] == "XRP/USDT:USDT"
+    assert [p["symbol"] for p in snap["status"]["positions"]] == [
+        "BTC/USDT:USDT",
+        "XRP/USDT:USDT",
+    ]

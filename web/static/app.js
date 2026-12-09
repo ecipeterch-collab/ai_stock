@@ -915,14 +915,30 @@ function stopChartAutoRefresh() {
   chartRefreshTimer = null;
 }
 
+function commitLoginField(el) {
+  if (el instanceof HTMLElement) el.blur();
+}
+
+$("password-toggle").addEventListener("click", () => {
+  const input = $("password");
+  const show = input.type === "password";
+  input.type = show ? "text" : "password";
+  $("password-toggle").textContent = show ? "숨기기" : "표시";
+});
+
+$("login-form").querySelector('button[type="submit"]').addEventListener("pointerdown", () => {
+  commitLoginField(document.activeElement);
+});
+
 $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  commitLoginField(document.activeElement);
   const err = $("login-error");
   err.classList.add("hidden");
   try {
     const body = {
       username: $("username").value.trim(),
-      password: $("password").value,
+      password: $("password").value.trim(),
     };
     const res = await api("/api/auth/login", {
       method: "POST",
@@ -998,6 +1014,10 @@ function formatUsdt(n) {
   return `${sign}${v.toLocaleString("en-US", { maximumFractionDigits: 2 })} USDT`;
 }
 
+function futuresShortSymbol(symbol) {
+  return String(symbol || "").split("/")[0].toUpperCase() || "—";
+}
+
 function futuresModeLabel(status) {
   const mode = status.mode || "—";
   const label = mode === "dry-run" ? "모의" : mode === "testnet" ? "테스트넷" : mode === "live" ? "실전" : mode;
@@ -1059,21 +1079,29 @@ function renderFutures(data) {
   futuresPaused = !!st.paused;
   badge.textContent = futuresModeLabel(st);
   badge.className = "badge" + (st.paused || st.halted ? " muted-badge" : "");
-  const sym = `${st.symbol || "—"} ${st.timeframe || ""} x${st.leverage || "—"}`;
+  const universe = Array.isArray(st.symbols) && st.symbols.length
+    ? st.symbols.map(futuresShortSymbol).join(" · ")
+    : futuresShortSymbol(st.symbol);
+  const sym = `${universe} ${st.timeframe || ""} x${st.leverage || "—"}`;
   $("futures-status-line").textContent = st.error ? `${sym} · 오류: ${st.error}` : sym;
   $("futures-equity-value").textContent =
     st.equity_usdt != null ? `${Number(st.equity_usdt).toLocaleString("en-US", { maximumFractionDigits: 2 })} USDT` : "—";
-  const pos = st.position;
-  if (!pos) {
+  const positions = Array.isArray(st.positions) ? st.positions : st.position ? [st.position] : [];
+  if (!positions.length) {
     $("futures-position-value").textContent = "없음";
     $("futures-position-meta").textContent = "—";
   } else {
-    const side = String(pos.side || "").toUpperCase();
-    $("futures-position-value").textContent = `${side} ${pos.contracts}`;
-    const parts = [];
-    if (pos.entry_price != null) parts.push(`평단 ${Number(pos.entry_price).toLocaleString("en-US")}`);
-    if (pos.unrealized_pnl != null) parts.push(`미실현 ${formatUsdt(pos.unrealized_pnl)}`);
-    $("futures-position-meta").textContent = parts.join(" · ") || "—";
+    $("futures-position-value").textContent = positions
+      .map((pos) => `${String(pos.side || "").toUpperCase()} ${futuresShortSymbol(pos.symbol)} ${pos.contracts}`)
+      .join(" · ");
+    $("futures-position-meta").textContent = positions
+      .map((pos) => {
+        const parts = [];
+        if (pos.entry_price != null) parts.push(`평단 ${Number(pos.entry_price).toLocaleString("en-US")}`);
+        if (pos.unrealized_pnl != null) parts.push(`미실현 ${formatUsdt(pos.unrealized_pnl)}`);
+        return `${futuresShortSymbol(pos.symbol)} ${parts.join(" ") || "—"}`;
+      })
+      .join(" · ");
   }
   $("futures-today-value").textContent = formatUsdt(st.realized_today_usdt);
   $("futures-week-value").textContent = formatUsdt(stats.realized_usdt);
@@ -1083,7 +1111,7 @@ function renderFutures(data) {
   $("futures-updated-line").textContent = `업데이트 ${upd}${st.last_result ? ` · ${st.last_result}` : ""}`;
   pauseBtn.disabled = false;
   pauseBtn.textContent = futuresPaused ? "재개" : "일시중지";
-  flattenBtn.disabled = !pos;
+  flattenBtn.disabled = !positions.length;
   const list = $("futures-trades-list");
   if (!data.trades || !data.trades.length) {
     list.innerHTML = `<li class="muted">매매 기록 없음</li>`;
@@ -1095,7 +1123,8 @@ function renderFutures(data) {
         const pnl = t.event === "close" && t.pnl_usdt != null ? ` ${formatUsdt(t.pnl_usdt)}` : "";
         const ts = String(t.ts || "").replace("T", " ").slice(0, 16);
         const side = t.side ? ` ${escapeHtml(String(t.side).toUpperCase())}` : "";
-        return `<li>${escapeHtml(ts)} ${kind}${side}${pnl}${dry} <span class="muted">${escapeHtml(t.reason || "")}</span></li>`;
+        const fsym = t.symbol ? ` ${escapeHtml(futuresShortSymbol(t.symbol))}` : "";
+        return `<li>${escapeHtml(ts)} ${kind}${fsym}${side}${pnl}${dry} <span class="muted">${escapeHtml(t.reason || "")}</span></li>`;
       })
       .join("");
   }

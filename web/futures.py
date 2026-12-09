@@ -122,6 +122,7 @@ def build_futures_snapshot(data_dir: Path | None = None) -> dict:
         {
             "ts": e.get("ts", ""),
             "event": e.get("event", ""),
+            "symbol": e.get("symbol", ""),
             "side": e.get("side", ""),
             "qty": e.get("qty"),
             "price": e.get("exit", e.get("entry")),
