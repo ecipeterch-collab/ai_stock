@@ -171,21 +171,27 @@ def build_futures_snapshot(data_dir: Path | None = None) -> dict:
 _QUOTES = ("USDT", "BUSD", "USDC", "FDUSD", "TUSD")
 
 
+def _base_asset(value: str) -> str:
+    """BTC / BTCUSDT / BTC/USDT:USDT -> BTC (quote suffix stripped)."""
+    text = str(value or "").split("/")[0].split(":")[0]
+    base = re.sub(r"[^A-Za-z0-9]", "", text).upper()
+    for quote in _QUOTES:
+        if base.endswith(quote) and len(base) > len(quote):
+            base = base[: -len(quote)]
+            break
+    return base
+
+
 def normalize_futures_symbol(value: str) -> str:
     """BTC / BTCUSDT / BTC/USDT:USDT -> BTCUSDT (spot klines market)."""
-    raw = re.sub(r"[^A-Za-z0-9]", "", str(value or "")).upper()
-    if not raw or len(raw) > 16:
+    base = _base_asset(value)
+    if not base or base in _QUOTES or len(base) > 10:
         raise ValueError(f"잘못된 심볼: {value}")
-    for quote in _QUOTES:
-        if raw.endswith(quote) and len(raw) > len(quote):
-            return raw
-    if raw in _QUOTES:
-        raise ValueError(f"잘못된 심볼: {value}")
-    return raw + "USDT"
+    return base + "USDT"
 
 
 def short_futures_symbol(value: str) -> str:
-    return re.sub(r"[^A-Za-z0-9]", "", str(value or "").split("/")[0]).upper()
+    return _base_asset(value)
 
 
 def fetch_spot_klines(
