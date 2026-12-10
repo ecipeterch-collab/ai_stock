@@ -162,6 +162,7 @@ class MarketNewsContext:
     risk_hits: int = 0
     allow_buy: bool = True
     defensive_mode: bool = False
+    bullish_override: bool = False  # 강세장 오버라이드 발동 시 True (차트우선 심리 중단 완화)
     score_adjustment: float = 0.0
     themes: list[str] = field(default_factory=list)
     headlines: list[str] = field(default_factory=list)

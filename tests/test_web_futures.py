@@ -247,3 +247,21 @@ def test_chart_endpoint(tmp_path, monkeypatch):
     out = futures_chart(symbol="ETH", limit=10)
     assert out["market"] == "ETHUSDT"
     assert out["candles"] == [] and out["error"] is None
+def test_snapshot_stats_include_dry_run_in_dry_run_mode(tmp_path):
+    _write(
+        tmp_path / "futures_status.json",
+        _status(mode="dry-run", dry_run=True, testnet=False),
+    )
+    (tmp_path / "futures_trades.jsonl").write_text(
+        "\n".join(
+            [
+                _journal_line(side="long", qty=0.1, pnl_usdt=10.0, reason="tp", dry_run=True),
+                _journal_line(side="short", qty=0.1, pnl_usdt=-4.0, reason="stop", dry_run=True),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    snap = build_futures_snapshot(tmp_path)
+    assert snap["available"] is True
+    assert snap["stats"] == {"count": 2, "realized_usdt": 6.0, "win_rate": 50.0}

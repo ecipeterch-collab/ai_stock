@@ -29,6 +29,9 @@ def apply_bullish_news_override(
     """강세장이면 키워드 리스크 점수와 무관하게 뉴스 매수 차단·방어모드를 완화."""
     if not (news_override_when_market_bullish and strong_market):
         return False, []
+    if news_override_disable_buy_block:
+        # 매수 차단 완화가 켜져 있으면 차트우선 심리 중단도 참고로 강등
+        news_ctx.bullish_override = True
 
     changed = False
     notes: list[str] = []
@@ -74,12 +77,18 @@ def news_score_gate(
                 f"방어모드 신규매수 중단 (심리 {news.sentiment:+.2f})",
             )
         if news.sentiment <= news_block_buy_sentiment:
-            return (
-                True,
-                adjusted,
-                f"뉴스 심리 중단 (심리 {news.sentiment:+.2f}"
-                f" ≤ {news_block_buy_sentiment:+.2f})",
-            )
+            if news.bullish_override:
+                note_parts.append(
+                    f"뉴스참고 강세장 완화 (심리 {news.sentiment:+.2f}"
+                    f" ≤ {news_block_buy_sentiment:+.2f})"
+                )
+            else:
+                return (
+                    True,
+                    adjusted,
+                    f"뉴스 심리 중단 (심리 {news.sentiment:+.2f}"
+                    f" ≤ {news_block_buy_sentiment:+.2f})",
+                )
         if news.score_adjustment:
             note_parts.append(
                 f"뉴스참고 {news.score_adjustment:+.1f}"

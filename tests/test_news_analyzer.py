@@ -275,3 +275,43 @@ def test_news_score_gate_hard_stop_only_on_extreme(monkeypatch) -> None:
     )
     assert hard_stop is True
     assert "극단" in note or "중단" in note
+def test_bullish_override_sets_flag_for_chart_primary_gate() -> None:
+    """강세장 오버라이드 발동 시 차트우선 게이트 완화 플래그가 선다."""
+    from trading.news_analyzer import MarketNewsContext
+
+    ctx = MarketNewsContext(
+        sentiment=-1.00,
+        risk_score=0.80,
+        allow_buy=False,
+        defensive_mode=True,
+    )
+    changed, _notes = apply_bullish_news_override(ctx, strong_market=True)
+    assert changed is True
+    assert ctx.bullish_override is True
+
+    ctx2 = MarketNewsContext(sentiment=-1.00, risk_score=0.80)
+    changed2, _notes2 = apply_bullish_news_override(ctx2, strong_market=False)
+    assert changed2 is False
+    assert ctx2.bullish_override is False
+
+
+def test_news_score_gate_chart_primary_bullish_override_downgrades_halt() -> None:
+    """차트우선+강세장: 심리 -1.00도 중단 대신 참고로 강등된다 (12/10)."""
+    from trading.news_analyzer import MarketNewsContext
+
+    ctx = MarketNewsContext(
+        sentiment=-1.00,
+        risk_score=0.80,
+        allow_buy=False,
+        defensive_mode=False,
+        bullish_override=True,
+        score_adjustment=-4.0,
+    )
+    hard_stop, adjusted, note = news_score_gate(
+        base_score=25.0,
+        news=ctx,
+        min_score=19.0,
+    )
+    assert hard_stop is False
+    assert adjusted < 25.0
+    assert "완화" in note

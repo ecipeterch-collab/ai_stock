@@ -33,7 +33,7 @@ trade_sell_tax_rate_pct = 0.20
 # 차트 매수 필터 (VWAP·MA·RSI·거래량) — ka10080/ka10081
 chart_filter_enabled = True
 chart_minute_interval = "5"
-chart_min_score = 8.0  # 완화: 기회 확대 (일봉>20MA·RSI 하드게이트 유지)
+chart_min_score = 7.0  # 완화: 8→7 (기회 확대, 일봉>20MA·RSI 하드게이트 유지)
 chart_score_weight = 0.5
 chart_ma_fast = 5
 chart_ma_slow = 20
@@ -263,8 +263,12 @@ regime_high_vol_channels = ("momentum", "crash", "addon")  # 눌림 제거
 # 약세장 눌림 매수 완화: 약세에도 눌림 채널을 열되 엄격 조건 적용
 strategy_bear_pullback_enabled = True  # False면 종전대로 약세 신규매수 차단
 strategy_bear_max_buys_per_day = 2
-strategy_bear_chart_min_score = 12.0  # 일반 8.0보다 엄격 (만점 15)
+strategy_bear_chart_min_score = 12.0  # 일반 7.0보다 엄격 (만점 15)
 strategy_bear_pullback_max_qty = 1  # 약세 눌림 1회 최대 수량 (안전장치)
+# 횡보·고변동 눌림 완화: 눌림 채널을 열되 약세와 같은 엄격 조건 적용
+strategy_chop_pullback_enabled = True  # False면 종전대로 횡보·고변동 신규매수 차단
+strategy_chop_max_buys_per_day = 2
+strategy_chop_chart_min_score = 12.0  # 일반 7.0보다 엄격 (만점 15)
 # 장마감 매수 0건 알림
 strategy_eod_nobuy_alert_enabled = True
 

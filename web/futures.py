@@ -140,11 +140,12 @@ def build_futures_snapshot(data_dir: Path | None = None) -> dict:
         if e.get("event") in ("open", "close", "cmd")
     ][-RECENT_TRADES_LIMIT:][::-1]
     cutoff = datetime.now() - timedelta(days=STATS_DAYS)
+    include_dry_run = (status.get("mode") or "") == "dry-run"
     closes = [
         e
         for e in events
         if e.get("event") == "close"
-        and not e.get("dry_run")
+        and (include_dry_run or not e.get("dry_run"))
         and (_parse_ts(e.get("ts")) or datetime.min) >= cutoff
     ]
     pnls: list[float] = []

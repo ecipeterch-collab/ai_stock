@@ -183,6 +183,18 @@ try:
 except ImportError:
     strategy_bear_pullback_max_qty = 1
 try:
+    from config.config import strategy_chop_pullback_enabled as strategy_chop_pullback_enabled
+except ImportError:
+    strategy_chop_pullback_enabled = True
+try:
+    from config.config import strategy_chop_max_buys_per_day as strategy_chop_max_buys_per_day
+except ImportError:
+    strategy_chop_max_buys_per_day = 2
+try:
+    from config.config import strategy_chop_chart_min_score as strategy_chop_chart_min_score
+except ImportError:
+    strategy_chop_chart_min_score = 12.0
+try:
     from config.config import strategy_eod_nobuy_alert_enabled as strategy_eod_nobuy_alert_enabled
 except ImportError:
     strategy_eod_nobuy_alert_enabled = True
@@ -391,6 +403,8 @@ class AutoTradingStrategy:
         self._crash_buy_count = 0
         self._bear_buy_count_date: date | None = None
         self._bear_buy_count = 0
+        self._chop_buy_count_date: date | None = None
+        self._chop_buy_count = 0
         self._eod_nobuy_alert_date: date | None = None
         self._addon_buys_today: dict[str, int] = {}
         self._seen_fill_keys: set[str] = set()
@@ -506,6 +520,37 @@ class AutoTradingStrategy:
                 if best is None or total > best[1]:
                     best = (cand, total, chart, momentum)
         return best
+
+    def _chart_best_reject_note(
+        self,
+        universe: list[CandidateView],
+        *,
+        limit: int,
+        allow_momentum: bool,
+        allow_pullback: bool,
+    ) -> str:
+        """차트 전원 미통과 시 최고점 종목 표시 (다음 튜닝 근거, 캐시 재사용)."""
+        best: tuple[float, str] | None = None
+        for cand in universe[: max(1, limit)]:
+            modes = chart_modes_for_candidate(
+                cand,
+                allow_momentum=allow_momentum,
+                allow_pullback=allow_pullback,
+            )
+            for momentum in modes:
+                try:
+                    chart = self.chart.evaluate_candidate(cand, momentum=momentum)
+                except Exception:
+                    continue
+                try:
+                    score = float(getattr(chart, "score", 0.0) or 0.0)
+                except (TypeError, ValueError):
+                    continue
+                if best is None or score > best[0]:
+                    best = (score, cand.name)
+        if best is None:
+            return ""
+        return f" · 최고 {best[0]:.0f}점({best[1]})"
 
     def _apply_orb_morning_filter(
         self,
@@ -729,6 +774,17 @@ class AutoTradingStrategy:
             reasons.append(
                 "약세 눌림 횟수 한도 "
                 f"({self._bear_buy_count}/{int(strategy_bear_max_buys_per_day)}회)"
+            )
+        if (
+            not is_scalping_mode()
+            and strategy_chop_pullback_enabled
+            and snap is not None
+            and snap.regime in (MarketRegime.SIDEWAYS, MarketRegime.HIGH_VOL)
+            and not self._can_chop_buy_today()
+        ):
+            reasons.append(
+                "횡보·고변동 눌림 횟수 한도 "
+                f"({self._chop_buy_count}/{int(strategy_chop_max_buys_per_day)}회)"
             )
 
         return reasons
@@ -1225,10 +1281,11 @@ class AutoTradingStrategy:
                 "고변동 오후 신규 차트매수 없음\n"
                 f"  · 재진입 쿨다운 {strategy_reentry_cooldown_minutes}분 · "
                 "방어모드면 신규 금지\n"
-                "  · 전략점수·뉴스는 참고/알림 (방어·심리 중단선은 하드스톱)\n"
+                "  · 전략점수·뉴스는 참고/알림 (방어 하드스톱 · 심리는 강세장서 참고)\n"
                 f"  · 매수 후보 텔레그램: 목록 바뀔 때만, 최소 {int(buy_watchlist_notify_interval_min)}분\n"
                 "  · ETF/ETN 제외 · 보유·미체결 제외\n"
                 f"  · 약세장 눌림: 차트 ≥{float(strategy_bear_chart_min_score):.0f}점 · 일 {int(strategy_bear_max_buys_per_day)}회 · {int(strategy_bear_pullback_max_qty)}주\n"
+                f"  · 횡보·고변동 눌림: 차트 ≥{float(strategy_chop_chart_min_score):.0f}점 · 일 {int(strategy_chop_max_buys_per_day)}회\n"
                 if chart_primary_mode
                 else (
                     "■ 매수 (모멘텀·ORB 우선)\n"
@@ -1298,7 +1355,7 @@ class AutoTradingStrategy:
             + "■ 연속손실 브레이커: 3회→60분 / 5회→당일중지\n"
             + (
                 "■ 국면감지: 참고/알림 (매수 하드게이트 아님)\n"
-                "■ 차트우선: 모멘텀 차트는 +2~+4% 러너만 · 뉴스 심리 -0.70 이하면 매수중단\n"
+                "■ 차트우선: 모멘텀 차트는 +2~+4% 러너만 · 뉴스 심리 -0.70 이하면 매수중단(강세장 완화 시 참고)\n"
                 "■ 방어모드: 신규 매수 중단 (매도는 확인형 청산)\n"
                 if chart_primary_mode and regime_enabled
                 else (
@@ -1469,6 +1526,9 @@ class AutoTradingStrategy:
         if self._bear_buy_count_date != today:
             self._bear_buy_count_date = today
             self._bear_buy_count = 0
+        if self._chop_buy_count_date != today:
+            self._chop_buy_count_date = today
+            self._chop_buy_count = 0
         if getattr(self, "proposals", None) is not None:
             self.proposals.reset_day(today)
 
@@ -1516,6 +1576,14 @@ class AutoTradingStrategy:
     def _record_bear_buy(self) -> None:
         self._reset_daily_counter()
         self._bear_buy_count += 1
+
+    def _can_chop_buy_today(self) -> bool:
+        self._reset_daily_counter()
+        return self._chop_buy_count < int(strategy_chop_max_buys_per_day)
+
+    def _record_chop_buy(self) -> None:
+        self._reset_daily_counter()
+        self._chop_buy_count += 1
 
     @staticmethod
     def _consecutive_loss_count(sells: list) -> int:
@@ -2909,6 +2977,15 @@ class AutoTradingStrategy:
         if bear_pullback:
             # 약세 완화: 눌림만 허용 (모멘텀 추격은 차단 유지)
             allow_pullback = True
+        chop_pullback = (
+            strategy_chop_pullback_enabled
+            and not is_scalping_mode()
+            and snap is not None
+            and snap.regime in (MarketRegime.SIDEWAYS, MarketRegime.HIGH_VOL)
+        )
+        if chop_pullback:
+            # 횡보·고변동 완화: 눌림만 허용 (모멘텀 추격은 차단 유지)
+            allow_pullback = True
         if not allow_momentum and not allow_pullback:
             reason = "차트우선 - 국면/시간상 채널 없음"
             self._mark_buy_skip(reason)
@@ -2918,6 +2995,14 @@ class AutoTradingStrategy:
             reason = (
                 "약세 눌림 한도 "
                 f"({self._bear_buy_count}/{int(strategy_bear_max_buys_per_day)}회)"
+            )
+            self._mark_buy_skip(reason)
+            result.add_report(self._heartbeat(reason))
+            return
+        if chop_pullback and not self._can_chop_buy_today():
+            reason = (
+                "횡보·고변동 눌림 한도 "
+                f"({self._chop_buy_count}/{int(strategy_chop_max_buys_per_day)}회)"
             )
             self._mark_buy_skip(reason)
             result.add_report(self._heartbeat(reason))
@@ -2985,6 +3070,12 @@ class AutoTradingStrategy:
             reason = (
                 "차트 미통과 - "
                 f"평가 {min(len(universe), int(chart_primary_eval_max_candidates))}종목"
+                + self._chart_best_reject_note(
+                    universe,
+                    limit=int(chart_primary_eval_max_candidates),
+                    allow_momentum=allow_momentum,
+                    allow_pullback=allow_pullback,
+                )
             )
             self._mark_buy_skip(reason)
             result.add_report(self._heartbeat(reason))
@@ -2996,6 +3087,15 @@ class AutoTradingStrategy:
                 reason = (
                     f"약세 차트 미달 ({chart_result.score:.0f} < "
                     f"{float(strategy_bear_chart_min_score):.0f}점)"
+                )
+                self._mark_buy_skip(reason)
+                result.add_report(self._heartbeat(reason))
+                return
+        if chop_pullback and not used_momentum:
+            if chart_result.score < float(strategy_chop_chart_min_score):
+                reason = (
+                    f"횡보·고변동 차트 미달 ({chart_result.score:.0f} < "
+                    f"{float(strategy_chop_chart_min_score):.0f}점)"
                 )
                 self._mark_buy_skip(reason)
                 result.add_report(self._heartbeat(reason))
@@ -3041,6 +3141,7 @@ class AutoTradingStrategy:
             news_note,
             channel=buy_channel,
             bear_pullback=bear_pullback and not used_momentum,
+            chop_pullback=chop_pullback and not used_momentum,
         )
 
     def _run_crash_buy_phase(
@@ -3368,6 +3469,7 @@ class AutoTradingStrategy:
         *,
         channel: str = "pullback",
         bear_pullback: bool = False,
+        chop_pullback: bool = False,
     ) -> None:
         try:
             order_qty = self._calc_order_qty(
@@ -3392,6 +3494,8 @@ class AutoTradingStrategy:
             self._record_buy()
             if bear_pullback:
                 self._record_bear_buy()
+            if chop_pullback:
+                self._record_chop_buy()
             self._note_buy_notional(order_qty, candidate.current_price)
             ord_no = order.get("ord_no", "")
             self.positions.register(

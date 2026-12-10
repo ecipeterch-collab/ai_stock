@@ -58,6 +58,8 @@ def _strategy():
     s._crash_buy_count = 0
     s._bear_buy_count_date = None
     s._bear_buy_count = 0
+    s._chop_buy_count_date = None
+    s._chop_buy_count = 0
     s._addon_buys_today = {}
     s._buy_block_until = None
     s._stop_buy_for_day = False
