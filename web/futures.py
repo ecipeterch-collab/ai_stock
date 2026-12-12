@@ -183,16 +183,28 @@ def _base_asset(value: str) -> str:
     return base
 
 
+def _spot_base(value: str) -> str:
+    """Chart base: futures 1000PEPE contract maps to spot PEPE.
+
+    Binance USDT-M lists the contract as 1000PEPEUSDT while spot is
+    PEPEUSDT, so strip the 1000 prefix for klines + marker matching.
+    """
+    base = _base_asset(value)
+    if base.startswith("1000") and len(base) > 4:
+        base = base[4:]
+    return base
+
+
 def normalize_futures_symbol(value: str) -> str:
     """BTC / BTCUSDT / BTC/USDT:USDT -> BTCUSDT (spot klines market)."""
-    base = _base_asset(value)
+    base = _spot_base(value)
     if not base or base in _QUOTES or len(base) > 10:
         raise ValueError(f"잘못된 심볼: {value}")
     return base + "USDT"
 
 
 def short_futures_symbol(value: str) -> str:
-    return _base_asset(value)
+    return _spot_base(value)
 
 
 def fetch_spot_klines(

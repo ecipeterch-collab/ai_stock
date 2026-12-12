@@ -265,3 +265,59 @@ def test_snapshot_stats_include_dry_run_in_dry_run_mode(tmp_path):
     snap = build_futures_snapshot(tmp_path)
     assert snap["available"] is True
     assert snap["stats"] == {"count": 2, "realized_usdt": 6.0, "win_rate": 50.0}
+
+
+def test_normalize_1000pepe_maps_to_spot():
+    from web.futures import normalize_futures_symbol, short_futures_symbol
+
+    assert normalize_futures_symbol("1000PEPE/USDT:USDT") == "PEPEUSDT"
+    assert normalize_futures_symbol("1000PEPE") == "PEPEUSDT"
+    assert short_futures_symbol("1000PEPE/USDT:USDT") == "PEPE"
+    assert normalize_futures_symbol("BTC/USDT:USDT") == "BTCUSDT"
+
+
+def test_chart_markers_match_1000pepe(tmp_path, monkeypatch):
+    from web.futures import build_futures_chart
+
+    _write(tmp_path / "futures_status.json", _status(timeframe="1h"))
+    base = datetime.now().replace(minute=0, second=0, microsecond=0)
+    (tmp_path / "futures_trades.jsonl").write_text(
+        "\n".join(
+            [
+                _journal_line(
+                    event="open", symbol="1000PEPE/USDT:USDT", side="long", qty=1000,
+                    entry=0.005, ts=base.isoformat(timespec="seconds"),
+                ),
+                _journal_line(
+                    event="close", symbol="1000PEPE/USDT:USDT", side="long", qty=1000,
+                    exit=0.0055, pnl_usdt=500.0, reason="take-profit",
+                    ts=(base + timedelta(hours=1)).isoformat(timespec="seconds"),
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    def _fake_urlopen(req, timeout=15):
+        assert "symbol=PEPEUSDT" in req.full_url
+        return _KlinesResp(_klines_payload(base))
+
+    monkeypatch.setattr("web.futures.urllib.request.urlopen", _fake_urlopen)
+    out = build_futures_chart("1000PEPE/USDT:USDT", tmp_path)
+    assert out["error"] is None
+    assert out["market"] == "PEPEUSDT"
+    assert [m["type"] for m in out["markers"]] == ["buy", "exit"]
+
+
+def test_futures_works_when_stock_market_closed(tmp_path, monkeypatch):
+    """주식 휴장(주말·장마감)에도 선물 스냅샷·제어는 정상 동작한다."""
+    import trading.market_utils as mu
+
+    monkeypatch.setattr(mu, "is_market_open", lambda now=None: False)
+    monkeypatch.setattr(mu, "market_status_text", lambda now=None: "휴장 (주말)")
+    _write(tmp_path / "futures_status.json", _status())
+    snap = build_futures_snapshot(tmp_path)
+    assert snap["available"] is True
+    assert set_paused(True, tmp_path) == {"ok": True, "paused": True}
+    assert request_flatten(tmp_path) == {"ok": True, "action": "flatten"}

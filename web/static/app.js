@@ -1085,7 +1085,8 @@ function renderFutures(data) {
   const universe = Array.isArray(st.symbols) && st.symbols.length
     ? st.symbols.map(futuresShortSymbol).join(" · ")
     : futuresShortSymbol(st.symbol);
-  const sym = `${universe} ${st.timeframe || ""} x${st.leverage || "—"}`;
+  const hours = st.trading_hours ? ` · ${st.trading_hours === "24/7" ? "24시간" : st.trading_hours}` : "";
+  const sym = `${universe} ${st.timeframe || ""} x${st.leverage || "—"}${hours}`;
   $("futures-status-line").textContent = st.error ? `${sym} · 오류: ${st.error}` : sym;
   $("futures-equity-value").textContent =
     st.equity_usdt != null ? `${Number(st.equity_usdt).toLocaleString("en-US", { maximumFractionDigits: 2 })} USDT` : "—";
