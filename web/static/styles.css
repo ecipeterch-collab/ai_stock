@@ -580,3 +580,23 @@ input {
   text-align: center;
   padding: 12px 0;
 }
+
+.futures-positions-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.futures-positions-list li {
+  font-size: 0.8rem;
+  line-height: 1.6;
+  word-break: break-all;
+}
+
+.pnl-plus {
+  color: var(--red);
+}
+
+.pnl-minus {
+  color: var(--accent);
+}

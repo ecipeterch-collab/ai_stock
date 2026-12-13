@@ -1021,6 +1021,14 @@ function futuresShortSymbol(symbol) {
   return String(symbol || "").split("/")[0].toUpperCase() || "—";
 }
 
+function futuresPnlClass(n) {
+  if (n == null || Number.isNaN(Number(n))) return "";
+  const v = Number(n);
+  if (v > 0) return "pnl-plus";
+  if (v < 0) return "pnl-minus";
+  return "";
+}
+
 function futuresModeLabel(status) {
   const mode = status.mode || "—";
   const label = mode === "dry-run" ? "모의" : mode === "testnet" ? "테스트넷" : mode === "live" ? "실전" : mode;
@@ -1066,10 +1074,11 @@ function renderFutures(data) {
     badge.className = "badge muted-badge";
     $("futures-status-line").textContent = data.reason || "연결 안 됨";
     $("futures-equity-value").textContent = "—";
-    $("futures-position-value").textContent = "—";
-    $("futures-position-meta").textContent = "—";
+    $("futures-positions-list").innerHTML = "";
     $("futures-today-value").textContent = "—";
+    $("futures-today-value").className = "";
     $("futures-week-value").textContent = "—";
+    $("futures-week-value").className = "";
     $("futures-week-meta").textContent = "—";
     $("futures-updated-line").textContent = "—";
     $("futures-trades-list").innerHTML = "";
@@ -1091,24 +1100,28 @@ function renderFutures(data) {
   $("futures-equity-value").textContent =
     st.equity_usdt != null ? `${Number(st.equity_usdt).toLocaleString("en-US", { maximumFractionDigits: 2 })} USDT` : "—";
   const positions = Array.isArray(st.positions) ? st.positions : st.position ? [st.position] : [];
+  const posList = $("futures-positions-list");
   if (!positions.length) {
-    $("futures-position-value").textContent = "없음";
-    $("futures-position-meta").textContent = "—";
+    posList.innerHTML = '<li class="muted">없음</li>';
   } else {
-    $("futures-position-value").textContent = positions
-      .map((pos) => `${String(pos.side || "").toUpperCase()} ${futuresShortSymbol(pos.symbol)} ${pos.contracts}`)
-      .join(" · ");
-    $("futures-position-meta").textContent = positions
+    posList.innerHTML = positions
       .map((pos) => {
-        const parts = [];
-        if (pos.entry_price != null) parts.push(`평단 ${Number(pos.entry_price).toLocaleString("en-US")}`);
-        if (pos.unrealized_pnl != null) parts.push(`미실현 ${formatUsdt(pos.unrealized_pnl)}`);
-        return `${futuresShortSymbol(pos.symbol)} ${parts.join(" ") || "—"}`;
+        const side = escapeHtml(String(pos.side || "").toUpperCase());
+        const sym = escapeHtml(futuresShortSymbol(pos.symbol));
+        const qty = escapeHtml(String(pos.contracts ?? "—"));
+        const bits = [`${side} ${sym} ${qty}`];
+        if (pos.entry_price != null) bits.push(`평단 ${Number(pos.entry_price).toLocaleString("en-US")}`);
+        if (pos.unrealized_pnl != null) {
+          bits.push(`미실현 <span class="${futuresPnlClass(pos.unrealized_pnl)}">${formatUsdt(pos.unrealized_pnl)}</span>`);
+        }
+        return `<li>${bits.join(" · ")}</li>`;
       })
-      .join(" · ");
+      .join("");
   }
   $("futures-today-value").textContent = formatUsdt(st.realized_today_usdt);
+  $("futures-today-value").className = futuresPnlClass(st.realized_today_usdt);
   $("futures-week-value").textContent = formatUsdt(stats.realized_usdt);
+  $("futures-week-value").className = futuresPnlClass(stats.realized_usdt);
   $("futures-week-meta").textContent =
     stats.count != null ? `${stats.count}건 · 승률 ${stats.win_rate != null ? stats.win_rate + "%" : "—"}` : "—";
   const upd = String(st.updated_at || "").replace("T", " ").slice(0, 19);
@@ -1124,7 +1137,9 @@ function renderFutures(data) {
       .map((t) => {
         const kind = t.event === "close" ? "청산" : t.event === "open" ? "진입" : "명령";
         const dry = t.dry_run ? " (모의)" : "";
-        const pnl = t.event === "close" && t.pnl_usdt != null ? ` ${formatUsdt(t.pnl_usdt)}` : "";
+        const pnl = t.event === "close" && t.pnl_usdt != null
+          ? ` <span class="${futuresPnlClass(t.pnl_usdt)}">${formatUsdt(t.pnl_usdt)}</span>`
+          : "";
         const ts = String(t.ts || "").replace("T", " ").slice(0, 16);
         const side = t.side ? ` ${escapeHtml(String(t.side).toUpperCase())}` : "";
         const fsym = t.symbol ? ` ${escapeHtml(futuresShortSymbol(t.symbol))}` : "";

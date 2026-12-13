@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -321,3 +322,20 @@ def test_futures_works_when_stock_market_closed(tmp_path, monkeypatch):
     assert snap["available"] is True
     assert set_paused(True, tmp_path) == {"ok": True, "paused": True}
     assert request_flatten(tmp_path) == {"ok": True, "action": "flatten"}
+
+
+def test_futures_positions_list_and_pnl_colors_wired():
+    """선물 탭: 포지션 목록 컨테이너와 손익 색상 클래스가 배선돼 있다."""
+    root = Path(__file__).resolve().parents[1]
+    app_js = (root / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    index_html = (root / "web" / "static" / "index.html").read_text(encoding="utf-8")
+    styles_css = (root / "web" / "static" / "styles.css").read_text(encoding="utf-8")
+    assert "futures-positions-list" in index_html
+    assert "futures-positions-list" in app_js
+    assert "futures-position-value" not in app_js
+    assert "futures-position-value" not in index_html
+    assert "futuresPnlClass" in app_js
+    plus_rule = styles_css.split(".pnl-plus")[1].split("}")[0]
+    minus_rule = styles_css.split(".pnl-minus")[1].split("}")[0]
+    assert "var(--red)" in plus_rule  # 수익 빨강
+    assert "var(--accent)" in minus_rule  # 손실 파랑
