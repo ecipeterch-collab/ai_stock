@@ -3082,6 +3082,14 @@ class AutoTradingStrategy:
             return
 
         best, adjusted, chart_result, used_momentum = picked
+        h4_reason = self._chart_4h_reason(best.code)
+        if h4_reason:
+            # 진입/청산 충돌 방지: 4시간 매도 신호가 이미 켜진 종목은 사지 않는다.
+            # (사면 다음 사이클에 즉시 청산되어 매수 한도만 소진한다.)
+            reason = f"4시간 매도신호 충돌 - {best.name} 매수 보류 ({h4_reason})"
+            self._mark_buy_skip(reason)
+            result.add_report(self._heartbeat(reason))
+            return
         if bear_pullback and not used_momentum:
             if chart_result.score < float(strategy_bear_chart_min_score):
                 reason = (
