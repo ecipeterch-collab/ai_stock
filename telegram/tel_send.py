@@ -9,6 +9,32 @@ ANSWER_CALLBACK_URL = (
     f"https://api.telegram.org/bot{telegram_token}/answerCallbackQuery"
 )
 
+MAX_MESSAGE_LENGTH = 4000
+
+
+def split_message(message: str, *, limit: int = MAX_MESSAGE_LENGTH) -> list[str]:
+    """텔레그램 전송 제한(4096자)을 넘지 않게 메시지를 나눈다.
+
+    개행 위치에서 우선 절단하고, 개행이 없으면 limit 길이로 강제 절단한다.
+    """
+    if len(message) <= limit:
+        return [message]
+    chunks: list[str] = []
+    rest = message
+    while len(rest) > limit:
+        cut = rest.rfind("\n", 0, limit)
+        if cut <= 0:
+            cut = limit
+            chunks.append(rest[:cut])
+            rest = rest[cut:]
+        else:
+            chunks.append(rest[:cut])
+            rest = rest[cut + 1:]
+    if rest:
+        chunks.append(rest)
+    return chunks
+
+
 
 def send_message(
     message: str,
@@ -27,8 +53,10 @@ def send_message(
         timeout: HTTP 요청 타임아웃(초).
         reply_markup: Telegram inline keyboard 등 reply_markup JSON.
 
+    긴 메시지는 전송 제한(4096자) 안에 들어가게 나눠서 순서대로 전송한다.
+
     Returns:
-        Telegram API 응답 JSON.
+        마지막 조각의 Telegram API 응답 JSON.
 
     Raises:
         requests.HTTPError: HTTP 오류 시.
@@ -37,22 +65,25 @@ def send_message(
     if not message:
         raise ValueError("message는 비어 있을 수 없습니다.")
 
-    payload: dict = {
-        "chat_id": telegram_chat_id,
-        "text": message,
-        "disable_notification": disable_notification,
-    }
-    if parse_mode is not None:
-        payload["parse_mode"] = parse_mode
-    if reply_markup is not None:
-        payload["reply_markup"] = reply_markup
+    chunks = split_message(message)
+    data: dict = {}
+    for index, chunk in enumerate(chunks):
+        payload: dict = {
+            "chat_id": telegram_chat_id,
+            "text": chunk,
+            "disable_notification": disable_notification,
+        }
+        if parse_mode is not None:
+            payload["parse_mode"] = parse_mode
+        if reply_markup is not None and index == len(chunks) - 1:
+            payload["reply_markup"] = reply_markup
 
-    response = requests.post(SEND_MESSAGE_URL, json=payload, timeout=timeout)
-    response.raise_for_status()
+        response = requests.post(SEND_MESSAGE_URL, json=payload, timeout=timeout)
+        response.raise_for_status()
 
-    data = response.json()
-    if not data.get("ok"):
-        raise RuntimeError(f"Telegram API 오류: {json.dumps(data, ensure_ascii=False)}")
+        data = response.json()
+        if not data.get("ok"):
+            raise RuntimeError(f"Telegram API 오류: {json.dumps(data, ensure_ascii=False)}")
 
     return data
 

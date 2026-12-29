@@ -721,6 +721,8 @@ class TelegramTradingBot:
             return f"네트워크 오류: {exc}"
         except (ValueError, IndexError) as exc:
             return f"입력 오류: {exc}"
+        except Exception as exc:
+            return f"처리 오류: {exc}"
 
     def _fetch_updates(self, offset: int | None) -> list[dict]:
         if not GET_UPDATES_URL:
@@ -806,7 +808,10 @@ class TelegramTradingBot:
             try:
                 updates = self._fetch_updates(offset)
                 for update in updates:
-                    self._handle_update(update)
+                    try:
+                        self._handle_update(update)
+                    except Exception as exc:
+                        print(f"업데이트 처리 오류, 건너뜀: {exc}")
                     offset = update["update_id"] + 1
             except KeyboardInterrupt:
                 self.strategy.disable()
