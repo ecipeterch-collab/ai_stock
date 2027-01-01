@@ -34,6 +34,34 @@ class KiwoomAPIError(RuntimeError):
     pass
 
 
+_HTTP_ERROR_BODY_LIMIT = 500
+
+
+def _response_body_snippet(response, limit: int = _HTTP_ERROR_BODY_LIMIT) -> str:
+    """HTTP 에러 응답 본문 발췌. 키움은 403 등에도 return_code/return_msg를 본문에 담는다."""
+    try:
+        text = (response.text or "").strip()
+    except Exception:
+        return ""
+    if len(text) > limit:
+        text = text[:limit] + "…"
+    return text
+
+
+def _raise_for_status_with_body(response, context: str) -> None:
+    """raise_for_status + 응답 본문을 메시지에 포함. 본문이 없으면 원본 그대로."""
+    try:
+        response.raise_for_status()
+    except requests.HTTPError as exc:
+        snippet = _response_body_snippet(response)
+        if snippet:
+            raise requests.HTTPError(
+                f"{context}: {exc} | 응답 본문: {snippet}",
+                response=response,
+            ) from exc
+        raise
+
+
 # 키움 서버 일시 처리 실패. HTTP 429와 달리 return_code로 오며 재시도하면 곧잘 성공한다.
 _TRANSIENT_RETURN_CODES = {4007, "4007"}
 _TRANSIENT_RETRY_COUNT = 2
@@ -123,7 +151,7 @@ class KiwoomClient:
                 time.sleep(2**attempt)
                 continue
 
-            response.raise_for_status()
+            _raise_for_status_with_body(response, "토큰 발급 실패")
             body = response.json()
             if body.get("return_code") != 0:
                 raise KiwoomAPIError(f"토큰 발급 실패: {body.get('return_msg')}")
@@ -227,7 +255,7 @@ class KiwoomClient:
                         raise last_exc
                     raise KiwoomAPIError(f"{api_id} 호출 제한(429)")
                 self._last_request_at = time.monotonic()
-                response.raise_for_status()
+                _raise_for_status_with_body(response, f"{api_id} HTTP 오류")
                 body = response.json()
                 headers = {
                     "cont-yn": response.headers.get("cont-yn", "N"),
