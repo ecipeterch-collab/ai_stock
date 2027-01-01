@@ -76,9 +76,9 @@ def test_live_config_matches_chart_primary_bull_pullback_policy() -> None:
     assert "trend" not in cfg.regime_high_vol_channels
     assert "momentum" in cfg.regime_high_vol_channels
     assert cfg.trend_auto_buy_enabled is False
-    assert cfg.strategy_momentum_buy_enabled is True
+    assert cfg.strategy_momentum_buy_enabled is False
     assert cfg.chart_filter_enabled is True
     assert cfg.strategy_swing_take_profit_pct == 4.0
     assert cfg.auto_interval_sec == 90
     assert cfg.chart_cache_minute_ttl_sec == 90
-    assert cfg.strategy_chart_primary_max_flu_rt == 4.0
+    assert cfg.strategy_chart_primary_max_flu_rt == 2.0

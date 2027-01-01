@@ -48,7 +48,7 @@ def _snap(regime: MarketRegime) -> RegimeSnapshot:
 
 def test_universe_keeps_moderate_flu_non_etf() -> None:
     cands = [
-        _cand("005930", "삼성전자", flu=2.5),
+        _cand("005930", "삼성전자", flu=1.5),
         _cand("069500", "KODEX 200", flu=0.1),
     ]
     kept, rejected = filter_chart_primary_universe(cands, set())
@@ -59,7 +59,7 @@ def test_universe_keeps_moderate_flu_non_etf() -> None:
 def test_universe_rejects_chase_flu_above_cap() -> None:
     cands = [
         _cand("001820", "삼화콘덴서", flu=23.3),
-        _cand("002990", "금호건설", flu=3.22),
+        _cand("002990", "금호건설", flu=1.22),
     ]
     kept, rejected = filter_chart_primary_universe(cands, set())
     assert [c.code for c in kept] == ["002990"]
@@ -67,7 +67,7 @@ def test_universe_rejects_chase_flu_above_cap() -> None:
 
 
 def test_universe_keeps_flu_at_cap() -> None:
-    cands = [_cand("005930", "삼성전자", flu=4.0)]
+    cands = [_cand("005930", "삼성전자", flu=2.0)]
     kept, _rejected = filter_chart_primary_universe(cands, set())
     assert [c.code for c in kept] == ["005930"]
 
@@ -121,6 +121,7 @@ def test_high_vol_morning_allows_momentum_only(monkeypatch) -> None:
 
     monkeypatch.setattr(cp, "regime_enabled", True)
     monkeypatch.setattr(mr, "regime_enabled", True)
+    monkeypatch.setattr(cp, "strategy_momentum_buy_enabled", True)
     allow_m, allow_p = chart_primary_channel_flags(
         _snap(MarketRegime.HIGH_VOL),
         in_morning=True,
@@ -180,7 +181,7 @@ def test_chart_primary_buy_skips_when_news_sentiment_blocked() -> None:
     from trading.news_analyzer import MarketNewsContext
     from trading.strategy import AutoRunResult, AutoTradingStrategy
 
-    cand = _cand("005930", "삼성전자", flu=3.0, rank=1, prev=20)
+    cand = _cand("005930", "삼성전자", flu=1.5, rank=1, prev=20)
     strat = AutoTradingStrategy.__new__(AutoTradingStrategy)
     strat.chart = MagicMock()
     strat.chart.prune_stale_cache = MagicMock()

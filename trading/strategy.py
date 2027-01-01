@@ -153,6 +153,10 @@ try:
 except ImportError:
     monthly_loss_stop_pct = 2.0
 try:
+    from config.config import monthly_cache_ttl_sec as monthly_cache_ttl_sec
+except ImportError:
+    monthly_cache_ttl_sec = 600.0
+try:
     from config.config import strategy_swing_stop_confirm_cycles as strategy_swing_stop_confirm_cycles
 except ImportError:
     strategy_swing_stop_confirm_cycles = 2
@@ -974,16 +978,28 @@ class AutoTradingStrategy:
             return None
         if limit <= 0:
             return None
+        try:
+            ttl = float(monthly_cache_ttl_sec)
+        except Exception:
+            ttl = 600.0
+        if ttl < 0:
+            ttl = 0.0
         month = date.today().strftime("%Y-%m")
+        now = time.monotonic()
         cache = getattr(self, "_monthly_cache", None)
-        if cache is None or cache[0] != month:
+        if (
+            cache is None
+            or cache[0] != month
+            or len(cache) < 3
+            or now - float(cache[1]) >= ttl
+        ):
             try:
                 net = int(month_net_pnl_krw(month))
             except OSError:
                 return None
-            cache = (month, net)
+            cache = (month, now, net)
             self._monthly_cache = cache
-        net = int(cache[1])
+        net = int(cache[2])
         initial = get_initial_capital()
         if initial > 0 and net <= -limit / 100.0 * initial:
             return (

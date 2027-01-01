@@ -159,3 +159,26 @@ def test_news_score_clamped_to_bucket() -> None:
     hard_stop, adjusted, _note = news_score_gate(base_score=25.0, news=ctx)
     assert hard_stop is False
     assert adjusted == 25.0 - 6.0
+
+
+def test_monthly_cache_refreshes_after_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
+    import trading.account_pnl as pnl_mod
+    import trading.account_settings as acct_mod
+
+    strat = AutoTradingStrategy.__new__(AutoTradingStrategy)
+    monkeypatch.setattr(acct_mod, "get_initial_capital", lambda: 500_000_000)
+    calls = {"n": 0}
+
+    def fake_net(month: str) -> int:
+        calls["n"] += 1
+        return -1_000_000
+
+    monkeypatch.setattr(pnl_mod, "month_net_pnl_krw", fake_net)
+    assert strat._monthly_loss_blocks_buy() is None
+    assert calls["n"] == 1
+    assert strat._monthly_loss_blocks_buy() is None
+    assert calls["n"] == 1  # cached
+    month, stamp, net = strat._monthly_cache
+    strat._monthly_cache = (month, stamp - 610.0, net)  # force stale
+    assert strat._monthly_loss_blocks_buy() is None
+    assert calls["n"] == 2

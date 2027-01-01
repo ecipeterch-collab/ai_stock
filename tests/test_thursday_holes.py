@@ -116,7 +116,7 @@ def test_chart_primary_skips_reentry_inside_cooldown(
     monkeypatch.setattr(
         "trading.strategy.strategy_reentry_cooldown_minutes", 45
     )
-    cand = _cand("006400", "삼성SDI", flu=2.97)
+    cand = _cand("006400", "삼성SDI", flu=1.97)
     strat = AutoTradingStrategy.__new__(AutoTradingStrategy)
     strat.chart = MagicMock()
     strat.chart.prune_stale_cache = MagicMock()

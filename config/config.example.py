@@ -99,6 +99,7 @@ score_cap_volume = 5.0
 # 리스크: 1회 최대 손실(보수적 손절 4% 가정) 상한 + 월 손실 한도
 max_risk_per_trade_pct = 0.1
 monthly_loss_stop_pct = 2.0
+monthly_cache_ttl_sec = 600  # 월 손익 캐시 갱신 주기(초)
 top_volume_rank_n = 30
 
 # 포지션 사이징: 1주 고정 대신 종목당 목표 금액으로 수량 산정
