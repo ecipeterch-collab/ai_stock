@@ -110,7 +110,13 @@ def build_futures_snapshot(data_dir: Path | None = None) -> dict:
             "reason": reason,
             "status": None,
             "trades": [],
-            "stats": {"count": 0, "realized_usdt": 0.0, "win_rate": None},
+            "stats": {
+                "count": 0,
+                "realized_usdt": 0.0,
+                "win_rate": None,
+                "pf": None,
+                "avg_pnl_usdt": None,
+            },
         }
     updated = _parse_ts(status.get("updated_at"))
     stale_sec = (datetime.now() - updated).total_seconds() if updated else None
@@ -121,7 +127,13 @@ def build_futures_snapshot(data_dir: Path | None = None) -> dict:
             "reason": f"선물 봇 중지됨 (마지막 기록 {ago})",
             "status": status,
             "trades": [],
-            "stats": {"count": 0, "realized_usdt": 0.0, "win_rate": None},
+            "stats": {
+                "count": 0,
+                "realized_usdt": 0.0,
+                "win_rate": None,
+                "pf": None,
+                "avg_pnl_usdt": None,
+            },
         }
     events = _journal_events(d)
     trades = [
@@ -133,6 +145,7 @@ def build_futures_snapshot(data_dir: Path | None = None) -> dict:
             "qty": e.get("qty"),
             "price": e.get("exit", e.get("entry")),
             "pnl_usdt": e.get("pnl_usdt"),
+            "net_pnl_usdt": e.get("net_pnl_usdt"),
             "reason": e.get("reason", ""),
             "dry_run": bool(e.get("dry_run")),
         }
@@ -150,15 +163,22 @@ def build_futures_snapshot(data_dir: Path | None = None) -> dict:
     ]
     pnls: list[float] = []
     for e in closes:
+        net_raw = e.get("net_pnl_usdt")
+        if net_raw is None:  # lines written before net accounting
+            net_raw = e.get("pnl_usdt")
         try:
-            pnls.append(float(e.get("pnl_usdt") or 0.0))
+            pnls.append(float(net_raw or 0.0))
         except (TypeError, ValueError):
             continue
     wins = sum(1 for p in pnls if p > 0)
+    gross_profit = sum(p for p in pnls if p > 0)
+    gross_loss = -sum(p for p in pnls if p <= 0)
     stats = {
         "count": len(pnls),
         "realized_usdt": round(sum(pnls), 4),
         "win_rate": round(wins / len(pnls) * 100, 1) if pnls else None,
+        "pf": round(gross_profit / gross_loss, 2) if gross_loss > 0 else None,
+        "avg_pnl_usdt": round(sum(pnls) / len(pnls), 4) if pnls else None,
     }
     return {
         "available": True,
@@ -262,8 +282,11 @@ def _chart_markers(data_dir: Path, short: str, bucket_sec: int) -> list[dict]:
                 }
             )
         else:
+            marker_raw = e.get("net_pnl_usdt")
+            if marker_raw is None:
+                marker_raw = e.get("pnl_usdt")
             try:
-                pnl = float(e.get("pnl_usdt") or 0.0)
+                pnl = float(marker_raw or 0.0)
             except (TypeError, ValueError):
                 pnl = 0.0
             markers.append(

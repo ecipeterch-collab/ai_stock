@@ -133,6 +133,26 @@ try:
 except ImportError:
     strategy_other_stop_loss_pct = 2.5
 try:
+    from config.config import strategy_swing_tp_mega_pct as strategy_swing_tp_mega_pct
+except ImportError:
+    strategy_swing_tp_mega_pct = 6.0
+try:
+    from config.config import strategy_swing_tp_other_pct as strategy_swing_tp_other_pct
+except ImportError:
+    strategy_swing_tp_other_pct = 3.75
+try:
+    from config.config import strategy_eod_profit_take_enabled as strategy_eod_profit_take_enabled
+except ImportError:
+    strategy_eod_profit_take_enabled = False
+try:
+    from config.config import max_risk_per_trade_pct as max_risk_per_trade_pct
+except ImportError:
+    max_risk_per_trade_pct = 0.1
+try:
+    from config.config import monthly_loss_stop_pct as monthly_loss_stop_pct
+except ImportError:
+    monthly_loss_stop_pct = 2.0
+try:
     from config.config import strategy_swing_stop_confirm_cycles as strategy_swing_stop_confirm_cycles
 except ImportError:
     strategy_swing_stop_confirm_cycles = 2
@@ -787,6 +807,10 @@ class AutoTradingStrategy:
                 f"({self._chop_buy_count}/{int(strategy_chop_max_buys_per_day)}회)"
             )
 
+        monthly = self._monthly_loss_blocks_buy()
+        if monthly:
+            reasons.append(monthly)
+
         return reasons
 
     def _format_buy_status(self) -> str:
@@ -937,6 +961,36 @@ class AutoTradingStrategy:
             return f"일일 손실 상한 도달 ({pnl_pct:.2f}% ≤ -{limit:.1f}%) - 당일 신규매수 중지"
         return None
 
+    def _monthly_loss_blocks_buy(self) -> str | None:
+        # 당월 누적 순손익이 월 한도 이하이면 신규매수 중지.
+        try:
+            from trading.account_pnl import month_net_pnl_krw
+            from trading.account_settings import get_initial_capital
+        except ImportError:
+            return None
+        try:
+            limit = float(monthly_loss_stop_pct)
+        except Exception:
+            return None
+        if limit <= 0:
+            return None
+        month = date.today().strftime("%Y-%m")
+        cache = getattr(self, "_monthly_cache", None)
+        if cache is None or cache[0] != month:
+            try:
+                net = int(month_net_pnl_krw(month))
+            except OSError:
+                return None
+            cache = (month, net)
+            self._monthly_cache = cache
+        net = int(cache[1])
+        initial = get_initial_capital()
+        if initial > 0 and net <= -limit / 100.0 * initial:
+            return (
+                f"월 손실 한도 도달 ({month} {net:+,}원 ≤ -{limit:g}%) - 신규매수 중지"
+            )
+        return None
+
     @staticmethod
     def _base_order_qty(
         price: int,
@@ -1038,6 +1092,19 @@ class AutoTradingStrategy:
     def manual_buy_block(self, qty: int, price: int) -> str | None:
         if qty <= 0 or price <= 0:
             return None
+        try:
+            cap_pct = float(max_risk_per_trade_pct)
+        except Exception:
+            cap_pct = 0.0
+        if cap_pct > 0:
+            funds = self._funds_krw()
+            worst_loss = int(qty) * int(price) * 4.0 / 100.0
+            if funds > 0 and worst_loss > funds * cap_pct / 100.0:
+                return (
+                    "【매수 불가】 1회 손실 한도\n"
+                    f"예상 최대손실 {worst_loss:,.0f}원 "
+                    f"> 상한 {funds * cap_pct / 100.0:,.0f}원 (원금의 {cap_pct:g}%)"
+                )
         need = int(qty) * int(price)
         remain = self._daily_remaining_krw()
         if need <= remain:
@@ -1064,10 +1131,30 @@ class AutoTradingStrategy:
         return scale_multiplier_for_channel(self._cycle_ctx.drawdown, channel)
 
     def _calc_order_qty(self, price: int, *, channel: str = "pullback") -> int:
-        return self._base_order_qty(
+        qty = self._base_order_qty(
             price,
             target_krw=self._order_target_krw(self._channel_scale_mult(channel)),
         )
+        return self._apply_risk_cap(qty, price)
+
+    def _apply_risk_cap(self, qty: int, price: int) -> int:
+        # 1회 최대 손실(보수적 손절 4% 가정)이 원금 상한을 넘지 않게 축소.
+        if qty <= 0 or price <= 0:
+            return qty
+        try:
+            cap_pct = float(max_risk_per_trade_pct)
+        except Exception:
+            return qty
+        if cap_pct <= 0:
+            return qty
+        funds = self._funds_krw()
+        if funds <= 0:
+            return qty
+        per_share_loss = int(price) * 4.0 / 100.0
+        if per_share_loss <= 0:
+            return qty
+        allowed = int(funds * cap_pct / 100.0 // per_share_loss)
+        return max(0, min(int(qty), allowed))
 
     def _buy_reason_prefix(self, channel: str) -> str:
         snap = self._cycle_ctx.regime if self._cycle_ctx else None
@@ -1267,7 +1354,9 @@ class AutoTradingStrategy:
             f"  · 손절 −{float(strategy_stop_loss_pct):.0f}%(대형)/−{float(strategy_other_stop_loss_pct):.1f}%(그외): 연속 {int(strategy_swing_stop_confirm_cycles)}회 충족 시 매도\n"
             f"  · 본전스탑: 고점 +{float(strategy_swing_breakeven_activate_pct):.0f}% 후 +{float(strategy_swing_breakeven_floor_pct):.1f}% 이탈 시 절반(1주는 전량)\n"
             f"  · 수익보호: 고점 +{float(strategy_swing_protect_trailing_activate_pct):.0f}% 후 고점−{float(strategy_swing_protect_trailing_drawdown_pct):.1f}% 이탈 시 전량\n"
-            f"  · 장마감: 대형 외 +{float(strategy_eod_profit_min_pct):.0f}% 이상만 익절 확보. 손실은 다음날로\n"
+            f"  · 익절 +{float(strategy_swing_tp_mega_pct):.0f}%(대형)/+{float(strategy_swing_tp_other_pct):.2f}%(그외): 손절의 1.5배\n"
+            f"  · 장마감 강제 익절: {'ON' if strategy_eod_profit_take_enabled else 'OFF'} (순수 스윙)\n"
+            f"  · 1회 손실 상한 원금의 {float(max_risk_per_trade_pct):g}% · 월 손실 한도 -{float(monthly_loss_stop_pct):g}%\n"
             "  · /sellask 로 지정한 종목만 텔레그램 승인. 나머지는 자동 매도\n"
             f"  · 재해 손절 −{float(strategy_disaster_stop_pct):.0f}%는 지정 종목도 시장가 자동 매도\n"
             f"  · 4시간 신호는 {'지정가' if strategy_exit_use_limit_orders else '시장가'}\n"
@@ -1952,6 +2041,14 @@ class AutoTradingStrategy:
         if profit <= -stop_pct:
             return f"손절 ({profit:.2f}% <= -{stop_pct}%)", qty, None
 
+        tp_pct = (
+            float(strategy_swing_tp_mega_pct)
+            if mega
+            else float(strategy_swing_tp_other_pct)
+        )
+        if tp_pct > 0 and profit >= tp_pct:
+            return f"익절 (+{profit:.2f}% >= +{tp_pct:g}%)", qty, None
+
         cost = round_trip_cost_pct()
         be_act = float(strategy_swing_breakeven_activate_pct)
         be_floor = float(strategy_swing_breakeven_floor_pct)
@@ -1990,9 +2087,12 @@ class AutoTradingStrategy:
                     None,
                 )
 
-        # 장마감: 대형 외 종목의 익절만 확보한다. 손실은 강제청산하지 않고
-        # 다음날 확인형 손절·4시간 신호에 맡긴다 (오버나잇 강제던지기 금지).
-        if not mega and self._is_eod_sell_all_time():
+        # 장마감 강제 익절: 순수 스윙은 OFF. 켜면 대형 외 +1% 이상만 확보.
+        if (
+            not mega
+            and bool(strategy_eod_profit_take_enabled)
+            and self._is_eod_sell_all_time()
+        ):
             _, eod = effective_eod_times()
             if profit >= float(strategy_eod_profit_min_pct):
                 return f"장마감 익절 확보 (+{profit:.2f}%, {eod})", qty, None
@@ -2693,6 +2793,13 @@ class AutoTradingStrategy:
             result.add_report(self._heartbeat(daily))
             return
 
+        monthly = self._monthly_loss_blocks_buy()
+        if monthly:
+            self._alert_buy_block(result, monthly)
+            self._mark_buy_skip(monthly)
+            result.add_report(self._heartbeat(monthly))
+            return
+
         breaker = self._loss_circuit_blocks_buy()
         if breaker:
             self._alert_buy_block(result, breaker)
@@ -3168,6 +3275,8 @@ class AutoTradingStrategy:
             return
         if self._daily_loss_blocks_buy() or self._loss_circuit_blocks_buy():
             return
+        if self._monthly_loss_blocks_buy():
+            return
         if self._news_blocks_new_buys(news):
             return
         if news and not news.allow_buy and not news_filter_secondary and not chart_primary_mode:
@@ -3336,6 +3445,8 @@ class AutoTradingStrategy:
         if snap and not is_channel_allowed(snap, "trend"):
             return
         if self._daily_loss_blocks_buy() or self._loss_circuit_blocks_buy():
+            return
+        if self._monthly_loss_blocks_buy():
             return
         if self._news_blocks_new_buys(news):
             return

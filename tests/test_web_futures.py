@@ -64,9 +64,39 @@ def test_snapshot_available(tmp_path):
     snap = build_futures_snapshot(tmp_path)
     assert snap["available"] is True
     assert snap["status"]["mode"] == "testnet"
-    assert snap["stats"] == {"count": 2, "realized_usdt": 6.0, "win_rate": 50.0}
+    assert snap["stats"] == {
+        "count": 2,
+        "realized_usdt": 6.0,
+        "win_rate": 50.0,
+        "pf": 2.5,
+        "avg_pnl_usdt": 3.0,
+    }
     assert len(snap["trades"]) == 3
     assert snap["trades"][0]["pnl_usdt"] == 100.0  # newest first
+
+
+def test_snapshot_stats_use_net_pnl_with_legacy_fallback(tmp_path):
+    _write(tmp_path / "futures_status.json", _status())
+    (tmp_path / "futures_trades.jsonl").write_text(
+        "\n".join(
+            [
+                _journal_line(side="long", qty=0.1, pnl_usdt=10.0, reason="take-profit", net_pnl_usdt=9.0),
+                _journal_line(side="short", qty=0.1, pnl_usdt=-4.0, reason="stop"),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    snap = build_futures_snapshot(tmp_path)
+    assert snap["stats"] == {
+        "count": 2,
+        "realized_usdt": 5.0,
+        "win_rate": 50.0,
+        "pf": 2.25,
+        "avg_pnl_usdt": 2.5,
+    }
+    assert snap["trades"][0]["net_pnl_usdt"] is None  # legacy line, newest first
+    assert snap["trades"][1]["net_pnl_usdt"] == 9.0
 
 
 def test_snapshot_missing(tmp_path):
@@ -265,7 +295,13 @@ def test_snapshot_stats_include_dry_run_in_dry_run_mode(tmp_path):
     )
     snap = build_futures_snapshot(tmp_path)
     assert snap["available"] is True
-    assert snap["stats"] == {"count": 2, "realized_usdt": 6.0, "win_rate": 50.0}
+    assert snap["stats"] == {
+        "count": 2,
+        "realized_usdt": 6.0,
+        "win_rate": 50.0,
+        "pf": 2.5,
+        "avg_pnl_usdt": 3.0,
+    }
 
 
 def test_normalize_1000pepe_maps_to_spot():

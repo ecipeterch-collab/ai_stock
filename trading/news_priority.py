@@ -6,12 +6,19 @@ from config.config import (
     news_block_buy_sentiment,
     news_block_buy_sentiment_hard,
     news_filter_secondary,
-    news_override_allow_buy_sentiment_floor,
-    news_override_disable_buy_block,
     news_override_disable_defensive_mode,
     news_override_when_market_bullish,
     news_secondary_extra_penalty,
 )
+
+try:
+    from config.config import news_score_max as news_score_max
+except ImportError:
+    news_score_max = 3.0
+try:
+    from config.config import news_score_min as news_score_min
+except ImportError:
+    news_score_min = -6.0
 
 try:
     from config.config import chart_primary_mode
@@ -26,33 +33,13 @@ def apply_bullish_news_override(
     *,
     strong_market: bool,
 ) -> tuple[bool, list[str]]:
-    """강세장이면 키워드 리스크 점수와 무관하게 뉴스 매수 차단·방어모드를 완화."""
+    """강세장이면 방어모드만 완화. 매수 차단은 유지한다(단순 하드블록)."""
     if not (news_override_when_market_bullish and strong_market):
         return False, []
-    if news_override_disable_buy_block:
-        # 매수 차단 완화가 켜져 있으면 차트우선 심리 중단도 참고로 강등
-        news_ctx.bullish_override = True
-
-    changed = False
-    notes: list[str] = []
-    sentiment_floor = (
-        news_block_buy_sentiment_hard
-        if (news_filter_secondary or chart_primary_mode)
-        else news_override_allow_buy_sentiment_floor
-    )
-    if (
-        news_override_disable_buy_block
-        and not news_ctx.allow_buy
-        and news_ctx.sentiment >= sentiment_floor
-    ):
-        news_ctx.allow_buy = True
-        changed = True
-        notes.append("신규매수 중단 OFF")
     if news_override_disable_defensive_mode and news_ctx.defensive_mode:
         news_ctx.defensive_mode = False
-        changed = True
-        notes.append("방어모드 OFF")
-    return changed, notes
+        return True, ["방어모드 OFF"]
+    return False, []
 
 
 def news_score_gate(
@@ -66,7 +53,10 @@ def news_score_gate(
     if news is None:
         return False, base_score, ""
 
-    adjusted = base_score + float(news.score_adjustment)
+    news_points = max(
+        float(news_score_min), min(float(news_score_max), float(news.score_adjustment))
+    )
+    adjusted = base_score + news_points
     note_parts: list[str] = []
 
     if chart_primary_mode:
@@ -77,18 +67,12 @@ def news_score_gate(
                 f"방어모드 신규매수 중단 (심리 {news.sentiment:+.2f})",
             )
         if news.sentiment <= news_block_buy_sentiment:
-            if news.bullish_override:
-                note_parts.append(
-                    f"뉴스참고 강세장 완화 (심리 {news.sentiment:+.2f}"
-                    f" ≤ {news_block_buy_sentiment:+.2f})"
-                )
-            else:
-                return (
-                    True,
-                    adjusted,
-                    f"뉴스 심리 중단 (심리 {news.sentiment:+.2f}"
-                    f" ≤ {news_block_buy_sentiment:+.2f})",
-                )
+            return (
+                True,
+                adjusted,
+                f"뉴스 심리 중단 (심리 {news.sentiment:+.2f}"
+                f" ≤ {news_block_buy_sentiment:+.2f})",
+            )
         if news.score_adjustment:
             note_parts.append(
                 f"뉴스참고 {news.score_adjustment:+.1f}"

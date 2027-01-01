@@ -38,7 +38,7 @@ chart_score_weight = 0.5
 chart_ma_fast = 5
 chart_ma_slow = 20
 chart_vwap_tolerance_pct = 0.3
-chart_vwap_max_above_pct = 5.0  # VWAP 위 추격 여유
+chart_vwap_max_above_pct = 1.5  # 추격금지: VWAP +1.5% 초과 매수 금지
 chart_rsi_min = 35
 chart_rsi_max = 70
 chart_volume_breakout_ratio = 1.3
@@ -49,7 +49,7 @@ chart_eval_max_candidates = 5
 # 차트 우선: False면 모멘텀·점수 채널이 본결정
 chart_primary_mode = True
 chart_primary_eval_max_candidates = 10
-strategy_chart_primary_max_flu_rt = 4.0  # 당일 등락 이 % 초과 차트우선 매수 금지
+strategy_chart_primary_max_flu_rt = 2.0  # 추격금지: 당일 +2% 초과 차트우선 매수 금지
 
 # Opening Range Breakout (시초 15분 고가 돌파)
 orb_enabled = True
@@ -92,6 +92,13 @@ strategy_mode = "swing"  # "scalping" | "swing" — /mode 로 런타임 변경 �
 strategy_scan_rank_top = 15
 strategy_max_positions = 10
 strategy_min_score = 19.0  # 진입 품질 강화 (17→19)
+# 점수 묶음 상한 (추세·모멘텀·거래량·뉴스)
+score_cap_trend = 10.0
+score_cap_momentum = 25.0
+score_cap_volume = 5.0
+# 리스크: 1회 최대 손실(보수적 손절 4% 가정) 상한 + 월 손실 한도
+max_risk_per_trade_pct = 0.1
+monthly_loss_stop_pct = 2.0
 top_volume_rank_n = 30
 
 # 포지션 사이징: 1주 고정 대신 종목당 목표 금액으로 수량 산정
@@ -136,7 +143,7 @@ advise_sells_enabled = True
 strategy_disaster_stop_pct = 5.0
 advise_sell_ignore_cooldown_min = 20
 # 아침 모멘텀 채널: 장 초반 순위 급등 + 상승 중 종목 허용 (러너 포착)
-strategy_momentum_buy_enabled = True
+strategy_momentum_buy_enabled = False  # 추격금지: 아침 모멘텀(+2~+4% 추격) 채널 OFF
 strategy_momentum_window_end = "10:00"
 strategy_momentum_min_flu_rt = 2.0
 strategy_momentum_max_flu_rt = 4.0
@@ -160,7 +167,9 @@ strategy_swing_stagnation_minutes = 0
 strategy_swing_stagnation_max_profit_pct = 0.5
 # 손실 종목 재진입 차단: 최근 손실 청산 종목은 일정 시간 재매수 금지
 strategy_loser_reentry_cooldown_hours = 48.0
-strategy_swing_take_profit_pct = 4.0  # 익절: 1주=전량, 2주+=50% (실측 고점 3~5%)
+strategy_swing_take_profit_pct = 4.0  # 구 설정(미사용). 아래 손절 1.5배 익절을 사용.
+strategy_swing_tp_mega_pct = 6.0  # 대형 익절: 손절 -4% x 1.5
+strategy_swing_tp_other_pct = 3.75  # 그외 익절: 손절 -2.5% x 1.5
 strategy_swing_top_volume_tp1_pct = 15.0
 strategy_swing_top_volume_tp2_pct = 20.0
 strategy_swing_trailing_activate_pct = 12.0
@@ -218,7 +227,8 @@ strategy_eod_sell_time = "15:20"
 strategy_eod_sell_enabled = True
 strategy_swing_eod_sell_all = False
 strategy_swing_eod_sell_if_below_pct = 0.0
-strategy_eod_profit_min_pct = 1.0  # 장마감 익절 확보 기준(%). 대형 외 이 이상만 매도, 손실은 다음날로
+strategy_eod_profit_min_pct = 1.0  # 장마감 강제 익절이 켜져 있을 때 기준(순수 스윙은 OFF라 미사용)
+strategy_eod_profit_take_enabled = False  # 순수 스윙: 장마감 강제 익절 OFF
 strategy_position_sync_grace_minutes = 15
 strategy_portfolio_heat_limit = 2
 strategy_portfolio_heat_pct = -1.0
@@ -235,6 +245,8 @@ news_defensive_sell_sentiment = -0.45
 news_force_reduce_risk_score = 0.75
 news_score_boost_positive = 3.0
 news_score_penalty_negative = -4.0
+news_score_min = -6.0  # 뉴스 점수 하한
+news_score_max = 3.0  # 뉴스 점수 상한
 news_defensive_loss_pct = -2.0
 
 news_override_when_market_bullish = True
@@ -243,7 +255,7 @@ news_override_max_risk_score = 1.0
 news_override_min_bullish_ratio = 0.25
 news_override_allow_buy_sentiment_floor = -0.75
 news_override_disable_defensive_mode = True
-news_override_disable_buy_block = True
+news_override_disable_buy_block = False  # 매수 차단 완화 폐지(하드블록). 미사용 플래그.
 # 뉴스 필터 차순위: 기술 신호 우선, 뉴스는 점수 페널티·극단 차단만
 news_filter_secondary = True
 news_secondary_extra_penalty = -6.0

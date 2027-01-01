@@ -72,6 +72,7 @@ def test_order_qty_uses_percent_and_stops_at_daily_cap(
     monkeypatch.setattr(strat_mod, "position_sizing_enabled", True)
     monkeypatch.setattr(strat_mod, "position_min_qty", 1)
     monkeypatch.setattr(strat_mod, "position_max_qty", 100)
+    monkeypatch.setattr(strat_mod, "max_risk_per_trade_pct", 0.0)  # isolate budget logic
     strat = AutoTradingStrategy.__new__(AutoTradingStrategy)
     monkeypatch.setattr(strat, "_funds_krw", lambda: 10_000_000)
     monkeypatch.setattr(strat, "_spent_today", lambda: 0)

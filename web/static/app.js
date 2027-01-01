@@ -1123,7 +1123,11 @@ function renderFutures(data) {
   $("futures-week-value").textContent = formatUsdt(stats.realized_usdt);
   $("futures-week-value").className = futuresPnlClass(stats.realized_usdt);
   $("futures-week-meta").textContent =
-    stats.count != null ? `${stats.count}건 · 승률 ${stats.win_rate != null ? stats.win_rate + "%" : "—"}` : "—";
+    stats.count != null
+      ? `${stats.count}건 · 승률 ${stats.win_rate != null ? stats.win_rate + "%" : "—"}`
+        + ` · PF ${stats.pf != null ? stats.pf : "—"}`
+        + ` · 평균 ${stats.avg_pnl_usdt != null ? formatUsdt(stats.avg_pnl_usdt) : "—"}`
+      : "—";
   const upd = String(st.updated_at || "").replace("T", " ").slice(0, 19);
   $("futures-updated-line").textContent = `업데이트 ${upd}${st.last_result ? ` · ${st.last_result}` : ""}`;
   pauseBtn.disabled = false;
@@ -1137,8 +1141,9 @@ function renderFutures(data) {
       .map((t) => {
         const kind = t.event === "close" ? "청산" : t.event === "open" ? "진입" : "명령";
         const dry = t.dry_run ? " (모의)" : "";
-        const pnl = t.event === "close" && t.pnl_usdt != null
-          ? ` <span class="${futuresPnlClass(t.pnl_usdt)}">${formatUsdt(t.pnl_usdt)}</span>`
+        const net = t.event === "close" ? (t.net_pnl_usdt ?? t.pnl_usdt) : null;
+        const pnl = net != null
+          ? ` <span class="${futuresPnlClass(net)}">${formatUsdt(net)}</span>`
           : "";
         const ts = String(t.ts || "").replace("T", " ").slice(0, 16);
         const side = t.side ? ` ${escapeHtml(String(t.side).toUpperCase())}` : "";

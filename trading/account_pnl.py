@@ -130,6 +130,26 @@ def _month_key(ts: str) -> str:
     return ts[:7]
 
 
+def month_net_pnl_krw(year_month: str, *, path: Path | None = None) -> int:
+    # YYYY-MM 완결 거래 순손익(수수료·세금 반영). 월 손실 한도용.
+    journal = TradeJournal(path or JOURNAL_FILE)
+    events = _apply_fill_prices(journal.read_all())
+    closed = build_closed_trades(events)
+    comm_rate = get_commission_rate_pct()
+    tax_rate = get_sell_tax_rate_pct()
+    total = 0
+    for t in closed:
+        if _month_key(t.ts) != year_month:
+            continue
+        row = enrich_closed_trade_fees(
+            t,
+            commission_rate_pct=comm_rate,
+            sell_tax_rate_pct=tax_rate,
+        )
+        total += int(row["net_pnl_krw"])
+    return total
+
+
 def _fetch_live_balance(client=None) -> dict[str, Any] | None:
     try:
         from kiwoom.client import get_shared_client

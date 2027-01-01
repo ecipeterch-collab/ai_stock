@@ -51,6 +51,9 @@ def _state(*, qty, peak, be_scaled=False):
 
 
 def test_eod_takes_profit_for_non_mega(monkeypatch):
+    import trading.strategy as strat_mod
+
+    monkeypatch.setattr(strat_mod, "strategy_eod_profit_take_enabled", True)
     strat = _strategy(monkeypatch, eod=True)
     reason, qty, _ = strat._evaluate_sell(
         _holding(code='002990', name='gumho', qty=10, profit=1.5),

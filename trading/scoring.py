@@ -18,6 +18,19 @@ from config.config import (
 )
 from trading.symbol_filters import is_etf, is_leveraged_etf
 
+try:
+    from config.config import score_cap_momentum as score_cap_momentum
+except ImportError:
+    score_cap_momentum = 25.0
+try:
+    from config.config import score_cap_trend as score_cap_trend
+except ImportError:
+    score_cap_trend = 10.0
+try:
+    from config.config import score_cap_volume as score_cap_volume
+except ImportError:
+    score_cap_volume = 5.0
+
 
 @dataclass
 class CandidateView:
@@ -66,9 +79,12 @@ def is_momentum_candidate(candidate: CandidateView) -> bool:
     )
 
 
-def score_candidate(candidate: CandidateView, *, momentum: bool = False) -> float:
+def score_buckets(
+    candidate: CandidateView, *, momentum: bool = False
+) -> tuple[float, dict[str, float]]:
+    # 추세·모멘텀·거래량 묶음 점수 (뉴스는 게이트에서 합산). 묶음당 상한 적용.
     rank_score = max(0, 11 - candidate.rank) * 3.0
-    momentum_score = min(candidate.rank_improve, 15) * 2.5
+    momentum_raw = min(candidate.rank_improve, 15) * 2.5
     if momentum:
         flu_score = flu_rt_score(
             candidate.flu_rt,
@@ -78,8 +94,18 @@ def score_candidate(candidate: CandidateView, *, momentum: bool = False) -> floa
         )
     else:
         flu_score = flu_rt_score(candidate.flu_rt)
-    liquidity_score = min(parse_trade_value(candidate.trade_value) / 1_000_000, 20)
-    return rank_score + momentum_score + flu_score + liquidity_score * 0.1
+    volume_raw = min(parse_trade_value(candidate.trade_value) / 1_000_000, 20) * 0.1
+    buckets = {
+        "trend": min(flu_score, float(score_cap_trend)),
+        "momentum": min(rank_score + momentum_raw, float(score_cap_momentum)),
+        "volume": min(volume_raw, float(score_cap_volume)),
+    }
+    return buckets["trend"] + buckets["momentum"] + buckets["volume"], buckets
+
+
+def score_candidate(candidate: CandidateView, *, momentum: bool = False) -> float:
+    total, _ = score_buckets(candidate, momentum=momentum)
+    return total
 
 
 def market_bullish_stats(

@@ -164,8 +164,8 @@ def test_select_briefing_headlines_balances_categories() -> None:
     assert len(selected) == 5
 
 
-def test_bullish_override_ignores_inflated_risk_score() -> None:
-    """강세장이면 키워드 리스크 점수와 무관하게 매수 차단을 해제한다."""
+def test_bullish_override_keeps_buy_block() -> None:
+    """강세장 완화는 방어모드만 해제, 매수 차단은 유지한다."""
     from trading.news_analyzer import MarketNewsContext
 
     ctx = MarketNewsContext(
@@ -176,13 +176,14 @@ def test_bullish_override_ignores_inflated_risk_score() -> None:
     )
     changed, notes = apply_bullish_news_override(ctx, strong_market=True)
     assert changed is True
-    assert ctx.allow_buy is True
+    assert ctx.allow_buy is False
     assert ctx.defensive_mode is False
-    assert any("신규매수" in n for n in notes)
+    assert ctx.bullish_override is False
+    assert any("방어모드" in n for n in notes)
 
 
-def test_bullish_override_clears_soft_block_when_secondary() -> None:
-    """차순위+강세장: soft 부정(-0.78)도 주의 플래그를 해제한다."""
+def test_bullish_override_keeps_soft_block_when_secondary() -> None:
+    """차순위+강세장: soft 부정(-0.78) 주의 플래그를 유지한다."""
     from trading.news_analyzer import MarketNewsContext
 
     ctx = MarketNewsContext(
@@ -193,7 +194,7 @@ def test_bullish_override_clears_soft_block_when_secondary() -> None:
     )
     changed, notes = apply_bullish_news_override(ctx, strong_market=True)
     assert changed is True
-    assert ctx.allow_buy is True
+    assert ctx.allow_buy is False
     assert ctx.defensive_mode is False
 
 
@@ -275,8 +276,8 @@ def test_news_score_gate_hard_stop_only_on_extreme(monkeypatch) -> None:
     )
     assert hard_stop is True
     assert "극단" in note or "중단" in note
-def test_bullish_override_sets_flag_for_chart_primary_gate() -> None:
-    """강세장 오버라이드 발동 시 차트우선 게이트 완화 플래그가 선다."""
+def test_bullish_override_never_sets_flag() -> None:
+    """강세장 오버라이드는 완화 플래그를 세우지 않는다."""
     from trading.news_analyzer import MarketNewsContext
 
     ctx = MarketNewsContext(
@@ -287,7 +288,7 @@ def test_bullish_override_sets_flag_for_chart_primary_gate() -> None:
     )
     changed, _notes = apply_bullish_news_override(ctx, strong_market=True)
     assert changed is True
-    assert ctx.bullish_override is True
+    assert ctx.bullish_override is False
 
     ctx2 = MarketNewsContext(sentiment=-1.00, risk_score=0.80)
     changed2, _notes2 = apply_bullish_news_override(ctx2, strong_market=False)
@@ -295,8 +296,8 @@ def test_bullish_override_sets_flag_for_chart_primary_gate() -> None:
     assert ctx2.bullish_override is False
 
 
-def test_news_score_gate_chart_primary_bullish_override_downgrades_halt() -> None:
-    """차트우선+강세장: 심리 -1.00도 중단 대신 참고로 강등된다 (12/10)."""
+def test_news_score_gate_chart_primary_blocks_despite_legacy_override_flag() -> None:
+    """차트우선: 구 완화 플래그가 남아도 심리 -1.00은 중단한다."""
     from trading.news_analyzer import MarketNewsContext
 
     ctx = MarketNewsContext(
@@ -312,6 +313,6 @@ def test_news_score_gate_chart_primary_bullish_override_downgrades_halt() -> Non
         news=ctx,
         min_score=19.0,
     )
-    assert hard_stop is False
+    assert hard_stop is True
     assert adjusted < 25.0
-    assert "완화" in note
+    assert "중단" in note
