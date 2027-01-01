@@ -82,3 +82,27 @@ def test_post_403_long_body_truncated(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(requests.HTTPError) as excinfo:
         client.post("/api/dostk/acnt", "ka10076", {})
     assert len(str(excinfo.value)) < 2000
+
+
+def test_post_403_html_body_shown_as_plain_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """키움 해외차단 같은 HTML 에러는 태그 제거·엔티티 디코딩 후 표시."""
+    client = KiwoomClient(paper=True)
+    monkeypatch.setattr(client, "_ensure_token", lambda: "tok")
+    monkeypatch.setattr(client, "_throttle", lambda: None)
+    monkeypatch.setattr(
+        "kiwoom.client.requests.post",
+        lambda *_a, **_k: _http_error_response(
+            403,
+            '<!DOCTYPE html><html lang="ko"><head></head><body>'
+            "<h2>[&#50937;&#49436;&#48708;&#49828; &#54644;&#50808; &#51060;&#50857;]</h2>"
+            "</body></html>",
+        ),
+    )
+    with pytest.raises(requests.HTTPError) as excinfo:
+        client.post("/api/dostk/acnt", "ka10076", {})
+    msg = str(excinfo.value)
+    assert "[웹서비스 해외 이용]" in msg
+    assert "<h2>" not in msg
+    assert "&#50937;" not in msg

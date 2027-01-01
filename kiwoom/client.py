@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import html
 import json
+import re
 import threading
 import time
 from datetime import datetime, timedelta
@@ -37,12 +39,21 @@ class KiwoomAPIError(RuntimeError):
 _HTTP_ERROR_BODY_LIMIT = 500
 
 
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
 def _response_body_snippet(response, limit: int = _HTTP_ERROR_BODY_LIMIT) -> str:
-    """HTTP 에러 응답 본문 발췌. 키움은 403 등에도 return_code/return_msg를 본문에 담는다."""
+    """HTTP 에러 응답 본문 발췌. HTML(키움 차단 페이지)은 텍스트만 추출한다."""
     try:
         text = (response.text or "").strip()
     except Exception:
         return ""
+    if not text:
+        return ""
+    head = text[:200].lower()
+    if "<html" in head or "<!doctype html" in head:
+        plain = _HTML_TAG_RE.sub(" ", html.unescape(text))
+        text = re.sub(r"\s+", " ", plain).strip()
     if len(text) > limit:
         text = text[:limit] + "…"
     return text

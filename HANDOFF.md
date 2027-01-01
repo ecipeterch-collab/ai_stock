@@ -10,6 +10,12 @@
 
 ## 기록
 
+### 2027-01-01 저녁 / Muse Code
+
+- 한 일: 403 본문 가독성 패치(`ai_stock_403html_patch`). HTML 에러(키움 해외차단 페이지)는 태그 제거·엔티티 디코딩 후 텍스트로 표시. 테스트 1개 추가.
+- 현황: v2 배포 후 웹에 HTML 원문이 그대로 노출된다는 사용자 지적 → 표시 개선. 403 자체(해외 IP 차단)는 IP 재할당 대기 중.
+- 남은 일: PC 적용→pytest→push→VM pull·재시작. uptime·journal 확인 후 IP 재할당 판단.
+
 ### 2027-01-01 / Muse Code
 
 - 한 일: 403 진단 패치 작성·적용(`ai_stock_403body_patch`). `KiwoomClient` 토큰 발급·API 호출이 HTTP 에러 시 응답 본문(최대 500자)을 예외 메시지에 포함. 테스트 4개(`tests/test_kiwoom_http_errors.py`).
